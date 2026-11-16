@@ -125,8 +125,10 @@ def main() -> None:
                     successes = sum(bool(r.get("success", False)) for r in rows)
                     collisions = sum(bool(r.get("collided", False)) for r in rows)
                     crashes = sum(bool(r.get("simulator_crash", False)) for r in rows)
+                    discarded = sum(bool(r.get("discarded", False)) for r in rows)
                     print(
-                        f"{episode + 1:03d}/{args.episodes}: success={successes} collision={collisions} simulator_crash={crashes}",
+                        f"{episode + 1:03d}/{args.episodes}: success={successes} collision={collisions} "
+                        f"simulator_crash={crashes} discarded={discarded}",
                         flush=True,
                     )
 

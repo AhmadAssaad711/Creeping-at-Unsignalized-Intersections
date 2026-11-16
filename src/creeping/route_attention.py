@@ -76,6 +76,19 @@ class RouteIntersectionConfig:
     interaction_reward_focus: bool = False
     efficiency_reference_speed: float = 8.0
     efficiency_stop_speed_threshold: float = 0.5
+    # A crash between two social vehicles (the ego not involved) leaves a wreck HighwayEnv never
+    # clears. When True, an episode in which the ego crashes *after* such a social crash is
+    # discarded: in training the ego collision is turned into a truncation with no collision
+    # penalty (PPO bootstraps the value); it is excluded from evaluation metrics and dropped from
+    # behaviour-cloning datasets. Episodes that end in success or timeout are always kept.
+    discard_social_crashes: bool = True
+    # HighwayEnv means to remove every vehicle within 20 m of the ego at spawn, but it deletes from
+    # the list it is iterating, so some survive (e.g. a car 6 m ahead). When True, an episode where
+    # such a spawn conflict exists and the ego crashes within ``spawn_conflict_window_s`` is
+    # discarded the same way as a social-crash episode.
+    discard_spawn_conflicts: bool = True
+    spawn_conflict_radius: float = 20.0
+    spawn_conflict_window_s: float = 2.0
 
 
 def route_config_for(maneuver: Maneuver, **overrides) -> RouteIntersectionConfig:
@@ -322,6 +335,42 @@ def has_arrived(env: gym.Env, info: dict | None = None) -> bool:
     return False
 
 
+def new_social_crashes(env: gym.Env, seen: list) -> list:
+    """Social vehicles that crashed since the last call; appends them to ``seen``.
+
+    ``seen`` holds the vehicle objects already reported (compared by identity, since vehicles
+    can leave the road and ``id()`` values can be reused).
+    """
+    unwrapped = env.unwrapped
+    ego = getattr(unwrapped, "vehicle", None)
+    road = getattr(unwrapped, "road", None)
+    if road is None:
+        return []
+    new = [
+        vehicle
+        for vehicle in getattr(road, "vehicles", [])
+        if vehicle is not ego and getattr(vehicle, "crashed", False) and not any(vehicle is s for s in seen)
+    ]
+    seen.extend(new)
+    return new
+
+
+def spawn_conflict_distance(env: gym.Env, radius: float) -> float:
+    """Distance to the nearest social vehicle inside ``radius`` of the ego, or ``inf``."""
+    unwrapped = env.unwrapped
+    ego = getattr(unwrapped, "vehicle", None)
+    road = getattr(unwrapped, "road", None)
+    if ego is None or road is None:
+        return math.inf
+    distances = [
+        float(np.linalg.norm(np.asarray(v.position) - np.asarray(ego.position)))
+        for v in getattr(road, "vehicles", [])
+        if v is not ego
+    ]
+    nearest = min(distances, default=math.inf)
+    return nearest if nearest < radius else math.inf
+
+
 def ego_route_state(env: gym.Env) -> dict:
     vehicle = getattr(env.unwrapped, "vehicle", None)
     if vehicle is None:
@@ -554,9 +603,18 @@ class RouteCreepingRewardWrapper(gym.Wrapper):
         self.traffic_speed_samples = 0
         self.traffic_stop_vehicle_steps = 0
         self.traffic_delay_sum = 0.0
+        self.crashed_social_vehicles: list = []
+        self.social_crash = False
+        self.social_crash_time_s = math.nan
+        self.spawn_conflict_m = math.inf
 
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
+        self.crashed_social_vehicles = []
+        self.social_crash = False
+        self.social_crash_time_s = math.nan
+        new_social_crashes(self.env, self.crashed_social_vehicles)
+        self.spawn_conflict_m = spawn_conflict_distance(self.env, self.cfg.spawn_conflict_radius)
         state = ego_route_state(self.env)
         self.previous_dist_center = state["dist_center"]
         self.previous_action = 1
@@ -598,6 +656,29 @@ class RouteCreepingRewardWrapper(gym.Wrapper):
 
         arrived = has_arrived(self.env, info)
         crashed = bool(info.get("crashed", False))
+        # A social vehicle that newly crashed while the ego is intact marks a social-vehicle crash.
+        # When the ego crashes in the same step, its own collision partner is among the new ones,
+        # so that step counts only as an ego collision.
+        if new_social_crashes(self.env, self.crashed_social_vehicles) and not crashed and not self.social_crash:
+            self.social_crash = True
+            self.social_crash_time_s = float(self.env.unwrapped.time)
+        # Ego crash after an earlier social crash, or an early ego crash from a bad spawn:
+        # discard (truncate, no collision penalty).
+        spawn_conflict = math.isfinite(self.spawn_conflict_m)
+        discard_reason = ""
+        if crashed and self.cfg.discard_social_crashes and self.social_crash:
+            discard_reason = "social_crash"
+        elif (
+            crashed
+            and self.cfg.discard_spawn_conflicts
+            and spawn_conflict
+            and float(self.env.unwrapped.time) <= self.cfg.spawn_conflict_window_s + 1e-6
+        ):
+            discard_reason = "spawn_conflict"
+        discard = bool(discard_reason)
+        if discard:
+            terminated, truncated = False, True
+        reward_crashed = crashed and not discard
         in_creep_zone = dist_center <= self.cfg.creep_radius and not arrived
         in_conflict_zone = dist_center <= self.cfg.conflict_radius and not arrived
         target_speed = route_target_speed(dist_center, conflict_ttc, exit_lane, arrived, self.cfg)
@@ -614,17 +695,24 @@ class RouteCreepingRewardWrapper(gym.Wrapper):
         self._accumulate_efficiency(speed)
 
         if self.variant == "standard":
-            reward = self._standard_reward(speed, dist_center, exit_lane, arrived, crashed)
+            reward = self._standard_reward(speed, dist_center, exit_lane, arrived, reward_crashed)
         else:
-            reward = self._creeping_reward(speed, dist_center, exit_lane, conflict_ttc, target_speed, arrived, crashed)
+            reward = self._creeping_reward(
+                speed, dist_center, exit_lane, conflict_ttc, target_speed, arrived, reward_crashed
+            )
 
-        if truncated and not arrived and not crashed:
+        if truncated and not arrived and not crashed and not discard:
             reward -= 22.0 if self.variant == "standard" else 32.0
 
         step_count = max(1, int(round(self.env.unwrapped.time * self.cfg.policy_frequency)))
         info.update(
             {
                 "arrived": arrived,
+                "social_crash": self.social_crash,
+                "social_crash_time_s": self.social_crash_time_s,
+                "spawn_conflict_m": self.spawn_conflict_m,
+                "discarded_social_crash": discard,
+                "discard_reason": discard_reason,
                 "ttc": ttc,
                 "conflict_ttc": conflict_ttc,
                 "dist_center": dist_center,
@@ -1256,13 +1344,20 @@ def collect_route_teacher_dataset(
         )
         obs, _ = env.reset(seed=seed + episode)
         done = False
+        episode_obs, episode_actions = [], []
+        info = {}
         while not done:
             action, _ = teacher.predict(obs, deterministic=True)
-            observations.append(np.asarray(obs, dtype=np.float32).copy())
-            actions.append(int(np.asarray(action).reshape(-1)[0]))
-            obs, _, terminated, truncated, _ = env.step(actions[-1])
+            episode_obs.append(np.asarray(obs, dtype=np.float32).copy())
+            episode_actions.append(int(np.asarray(action).reshape(-1)[0]))
+            obs, _, terminated, truncated, info = env.step(episode_actions[-1])
             done = bool(terminated or truncated)
         env.close()
+        # Offline, a discarded seed (social crash or bad spawn) can be dropped whole.
+        if info.get("discarded_social_crash", False):
+            continue
+        observations.extend(episode_obs)
+        actions.extend(episode_actions)
     return np.asarray(observations, dtype=np.float32), np.asarray(actions, dtype=np.int64)
 
 
@@ -1398,6 +1493,8 @@ def evaluate_route_agent(
         safety_neighbor_steps = 0
         safety_emergency_brake_steps = 0
         safety_progress_assist_steps = 0
+        social_crash = False
+        discarded = False
         max_steps = int(math.ceil(float(cfg.duration) * float(cfg.policy_frequency))) + 5
 
         while not done and steps < max_steps:
@@ -1410,6 +1507,8 @@ def evaluate_route_agent(
             total_reward += float(reward)
             collided = collided or bool(info.get("crashed", False))
             arrived = arrived or bool(info.get("arrived", False))
+            social_crash = social_crash or bool(info.get("social_crash", False))
+            discarded = discarded or bool(info.get("discarded_social_crash", False))
             safety_interventions += int(bool(info.get("safety_intervened", False)))
             safety_emergency_brake_steps += int(bool(info.get("safety_emergency_brake_applied", False)))
             safety_progress_assist_steps += int(bool(info.get("safety_progress_assisted", False)))
@@ -1434,7 +1533,14 @@ def evaluate_route_agent(
                 "collided": collided,
                 "collision_count": int(collided),
                 "success": bool(arrived and not collided),
-                "timeout": bool(not collided and not arrived),
+                "timeout": bool(not collided and not arrived and not discarded),
+                "social_crash": social_crash,
+                "social_crash_time_s": final_info.get("social_crash_time_s", np.nan),
+                "discarded": discarded,
+                "discard_reason": final_info.get("discard_reason", ""),
+                "spawn_conflict_m": final_info.get("spawn_conflict_m", np.nan),
+                "discard_social_crashes": bool(cfg.discard_social_crashes),
+                "discard_spawn_conflicts": bool(cfg.discard_spawn_conflicts),
                 "time_to_collision_s": steps / cfg.policy_frequency if collided else np.nan,
                 "min_ttc": final_info.get("min_ttc_seen", np.nan),
                 "min_conflict_ttc": final_info.get("min_conflict_ttc_seen", np.nan),
@@ -1474,7 +1580,15 @@ def summarize_route_metrics(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame()
     rows = []
-    for (maneuver, agent), group in df.groupby(["maneuver", "agent"], dropna=False):
+    for (maneuver, agent), run in df.groupby(["maneuver", "agent"], dropna=False):
+        # Discarded episodes (ego crash caused by a social crash or a bad spawn) are reported but
+        # excluded from every rate.
+        if "discarded" in run:
+            discarded_mask = run["discarded"].fillna(False).astype(bool)
+        else:
+            discarded_mask = pd.Series(False, index=run.index)
+        social_crash_count = int(run["social_crash"].fillna(False).astype(bool).sum()) if "social_crash" in run else 0
+        group = run.loc[~discarded_mask]
         collided = group["collided"].astype(bool)
         collision_times = group.loc[collided, "time_to_collision_s"].dropna()
         rows.append(
@@ -1482,6 +1596,11 @@ def summarize_route_metrics(df: pd.DataFrame) -> pd.DataFrame:
                 "maneuver": maneuver,
                 "agent": agent,
                 "episodes": len(group),
+                "episodes_run": len(run),
+                "discarded": int(discarded_mask.sum()),
+                "discarded_social_crash": int((run.get("discard_reason", pd.Series("", index=run.index)) == "social_crash").sum()),
+                "discarded_spawn_conflict": int((run.get("discard_reason", pd.Series("", index=run.index)) == "spawn_conflict").sum()),
+                "social_crash_rate": social_crash_count / max(len(run), 1),
                 "success_rate": group["success"].mean(),
                 "collision_rate": collided.mean(),
                 "timeout_rate": group["timeout"].mean(),
@@ -1711,6 +1830,8 @@ def render_route_episodes(
         safety_min_h = math.inf
         safety_emergency_brake_steps = 0
         safety_progress_assist_steps = 0
+        social_crash = False
+        discarded = False
         max_steps = int(math.ceil(float(cfg.duration) * float(cfg.policy_frequency))) + 5
         while not done and steps < max_steps:
             action, _ = model.predict(obs, deterministic=deterministic)
@@ -1723,6 +1844,8 @@ def render_route_episodes(
             steps += 1
             collided = collided or bool(info.get("crashed", False))
             arrived = arrived or bool(info.get("arrived", False))
+            social_crash = social_crash or bool(info.get("social_crash", False))
+            discarded = discarded or bool(info.get("discarded_social_crash", False))
             safety_interventions += int(bool(info.get("safety_intervened", False)))
             safety_emergency_brake_steps += int(bool(info.get("safety_emergency_brake_applied", False)))
             safety_progress_assist_steps += int(bool(info.get("safety_progress_assisted", False)))
@@ -1741,6 +1864,8 @@ def render_route_episodes(
                 "episode": episode,
                 "success": bool(arrived and not collided),
                 "collided": collided,
+                "social_crash": social_crash,
+                "discarded": discarded,
                 "return": total_reward,
                 "steps": steps,
                 "survival_time_s": steps / cfg.policy_frequency,
