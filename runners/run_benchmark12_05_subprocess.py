@@ -39,6 +39,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--spawn-probability", type=float, default=MIN_SPAWN_PROBABILITY)
     parser.add_argument("--duration", type=int, default=22)
     parser.add_argument("--results-dir", type=Path, default=ROUTE_ATTENTION_RESULTS)
+    parser.add_argument(
+        "--clear-crashed-vehicles",
+        action="store_true",
+        help="Remove crashed social vehicles (wrecks) from the road each step; off = native HighwayEnv.",
+    )
     args = parser.parse_args()
     if args.initial_vehicles < MIN_INITIAL_VEHICLES:
         parser.error(f"--initial-vehicles must be at least {MIN_INITIAL_VEHICLES} for this benchmark")
@@ -107,6 +112,8 @@ def main() -> None:
                     "--results-dir",
                     str(args.results_dir),
                 ]
+                if args.clear_crashed_vehicles:
+                    cmd.append("--clear-crashed-vehicles")
                 completed = subprocess.run(cmd, cwd=Path.cwd(), capture_output=True, text=True, timeout=90)
                 if completed.returncode == 0:
                     try:
@@ -144,6 +151,7 @@ def main() -> None:
             summary["negotiating_traffic"] = False
             summary["surrounding_vehicle_control"] = "unmodified_highway_env_IDMVehicle"
             summary["simulator_crash_rate"] = df["simulator_crash"].astype(bool).mean()
+            summary["clear_crashed_vehicles"] = bool(args.clear_crashed_vehicles)
             summary_path = args.results_dir / f"{tag}_{maneuver}_{policy}_{args.episodes}eps_subprocess_summary.csv"
             summary.to_csv(summary_path, index=False)
             all_summaries.append(summary)

@@ -89,6 +89,12 @@ class RouteIntersectionConfig:
     discard_spawn_conflicts: bool = True
     spawn_conflict_radius: float = 20.0
     spawn_conflict_window_s: float = 2.0
+    # Simulator-side alternative to discarding: when True, HighwayEnv removes crashed social
+    # vehicles at the end of each step (IntersectionEnv ``clear_crashed_vehicles``), so wrecks do
+    # not stay on the road. Social crashes are still detected and reported, but
+    # ``discard_social_crashes`` no longer applies (a later ego crash is a real collision).
+    # Off by default to keep the native simulator behaviour; record it with results when enabled.
+    clear_crashed_vehicles: bool = False
 
 
 def route_config_for(maneuver: Maneuver, **overrides) -> RouteIntersectionConfig:
@@ -132,6 +138,7 @@ def highway_route_env_config(cfg: RouteIntersectionConfig) -> dict:
         "reward_speed_range": [7.0, 9.0],
         "normalize_reward": False,
         "offroad_terminal": False,
+        "clear_crashed_vehicles": cfg.clear_crashed_vehicles,
         "screen_width": 600,
         "screen_height": 600,
         "centering_position": [0.5, 0.6],
@@ -346,9 +353,12 @@ def new_social_crashes(env: gym.Env, seen: list) -> list:
     road = getattr(unwrapped, "road", None)
     if road is None:
         return []
+    # With ``clear_crashed_vehicles`` the simulator removes wrecks before we look, so also
+    # check the vehicles it cleared.
+    candidates = list(getattr(road, "vehicles", [])) + list(getattr(unwrapped, "cleared_crashed_vehicles", []))
     new = [
         vehicle
-        for vehicle in getattr(road, "vehicles", [])
+        for vehicle in candidates
         if vehicle is not ego and getattr(vehicle, "crashed", False) and not any(vehicle is s for s in seen)
     ]
     seen.extend(new)
@@ -666,7 +676,14 @@ class RouteCreepingRewardWrapper(gym.Wrapper):
         # discard (truncate, no collision penalty).
         spawn_conflict = math.isfinite(self.spawn_conflict_m)
         discard_reason = ""
-        if crashed and self.cfg.discard_social_crashes and self.social_crash:
+        # With wrecks cleared by the simulator a later ego crash is a real collision, so the
+        # social-crash discard only applies when wrecks stay on the road.
+        if (
+            crashed
+            and self.cfg.discard_social_crashes
+            and not self.cfg.clear_crashed_vehicles
+            and self.social_crash
+        ):
             discard_reason = "social_crash"
         elif (
             crashed
@@ -1541,6 +1558,7 @@ def evaluate_route_agent(
                 "spawn_conflict_m": final_info.get("spawn_conflict_m", np.nan),
                 "discard_social_crashes": bool(cfg.discard_social_crashes),
                 "discard_spawn_conflicts": bool(cfg.discard_spawn_conflicts),
+                "clear_crashed_vehicles": bool(cfg.clear_crashed_vehicles),
                 "time_to_collision_s": steps / cfg.policy_frequency if collided else np.nan,
                 "min_ttc": final_info.get("min_ttc_seen", np.nan),
                 "min_conflict_ttc": final_info.get("min_conflict_ttc_seen", np.nan),

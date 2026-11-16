@@ -40,6 +40,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--spawn-probability", type=float, default=MIN_SPAWN_PROBABILITY)
     parser.add_argument("--duration", type=int, default=22)
     parser.add_argument("--results-dir", type=Path, default=ROUTE_ATTENTION_RESULTS)
+    parser.add_argument(
+        "--clear-crashed-vehicles",
+        action="store_true",
+        help="Remove crashed social vehicles (wrecks) from the road each step; off = native HighwayEnv.",
+    )
     args = parser.parse_args()
     if args.initial_vehicles < MIN_INITIAL_VEHICLES:
         parser.error(f"--initial-vehicles must be at least {MIN_INITIAL_VEHICLES} for this benchmark")
@@ -55,6 +60,7 @@ def main() -> None:
         "spawn_probability": args.spawn_probability,
         "duration": args.duration,
         "negotiating_traffic": False,
+        "clear_crashed_vehicles": args.clear_crashed_vehicles,
     }
     variant = "creeping"
     use_attention_obs = True
