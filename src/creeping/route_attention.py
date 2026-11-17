@@ -95,6 +95,53 @@ class RouteIntersectionConfig:
     # ``discard_social_crashes`` no longer applies (a later ego crash is a real collision).
     # Off by default to keep the native simulator behaviour; record it with results when enabled.
     clear_crashed_vehicles: bool = False
+    # Simulator regulation option (IntersectionEnv ``occupancy_yield``): in a predicted conflict a
+    # vehicle occupying the intersection more (stopped inside > moving inside > outside) keeps the
+    # right of way, so NPCs yield to an ego already in the intersection instead of driving into it. Off by default (native
+    # priority-only rules); record it with results when enabled.
+    occupancy_yield: bool = False
+    # Further simulator options, all off by default (native HighwayEnv); record them with results.
+    # npc_no_reverse: social vehicles stop at 0 m/s instead of rolling backwards (IDM has no floor).
+    # regulation_frequency / regulation_horizon: conflict checks [Hz] / look-ahead [s]
+    #   (None = native 2 Hz / 3 s); earlier, more frequent checks make yields less late.
+    # crossing_brake: the vehicle with the right of way also brakes when the one that must yield
+    #   can no longer stop before the predicted conflict.
+    npc_no_reverse: bool = False
+    regulation_frequency: int | None = None
+    regulation_horizon: float | None = None
+    crossing_brake: bool = False
+    # defensive_yield: NPCs yield to the ego once it is inside the intersection, even where lane
+    #   priorities say the ego should yield (the ego never obeys the regulation).
+    defensive_yield: bool = False
+    # yield_hold [s]: a yielding NPC keeps yielding this long after the last detected conflict
+    #   (None = native 0). regulation_time_step [s]: conflict sampling step (None = native 0.25).
+    yield_hold: float | None = None
+    regulation_time_step: float | None = None
+    # yield_before_path: a yielding NPC stops before the other vehicle's path instead of inside
+    #   it, and one already inside drives on to clear it (IntersectionEnv ``yield_before_path``).
+    yield_before_path: bool = False
+    # conflict_full_width: regulation conflict boxes use the full vehicle width + 0.4 m (native
+    #   0.9 x width), so vehicles passing closely alongside each other are flagged.
+    conflict_full_width: bool = False
+    # Policy-side options (off by default = the observation/cues the existing models were trained on).
+    # conflict_cue: "center" = route_min_conflict_ttc (time to the intersection centre, blind to
+    #   stopped vehicles); "path" = also the time to reach a stopped/slow vehicle whose footprint
+    #   lies on the ego's route ahead. Used for the observation, the reward and progress assist.
+    conflict_cue: str = "center"
+    # observe_behind: Kinematics observation keeps vehicles behind the ego and ranks vehicles by
+    #   Euclidean distance (native: drops vehicles > 10 m behind along the ego lane, ranks by
+    #   distance along the ego lane).
+    observe_behind: bool = False
+    # safety_stopped_footprint: the shield checks stopped vehicles against the ego's footprint
+    #   swept along its route (small margin) instead of inflated ellipses on a straight-line
+    #   prediction, so a stopped car beside the ego's path no longer blocks it.
+    safety_stopped_footprint: bool = False
+    safety_footprint_margin: float = 0.3
+    # safety_braking_prediction: the shield predicts a braking vehicle with its current
+    #   deceleration (stopping at 0 m/s) instead of constant velocity. Without it an NPC braking
+    #   to yield to the ego is predicted to keep coming, and the shield holds the ego for it.
+    #   Accelerating vehicles keep the constant-velocity prediction.
+    safety_braking_prediction: bool = False
 
 
 def route_config_for(maneuver: Maneuver, **overrides) -> RouteIntersectionConfig:
@@ -118,6 +165,8 @@ def highway_route_env_config(cfg: RouteIntersectionConfig) -> dict:
             "normalize": False,
             "flatten": False,
             "observe_intentions": False,
+            "see_behind": bool(cfg.observe_behind),
+            "order": "distance" if cfg.observe_behind else "sorted",
         },
         "action": {
             "type": "DiscreteMetaAction",
@@ -139,6 +188,16 @@ def highway_route_env_config(cfg: RouteIntersectionConfig) -> dict:
         "normalize_reward": False,
         "offroad_terminal": False,
         "clear_crashed_vehicles": cfg.clear_crashed_vehicles,
+        "occupancy_yield": cfg.occupancy_yield,
+        "npc_no_reverse": cfg.npc_no_reverse,
+        "regulation_frequency": cfg.regulation_frequency,
+        "regulation_horizon": cfg.regulation_horizon,
+        "crossing_brake": cfg.crossing_brake,
+        "defensive_yield": cfg.defensive_yield,
+        "yield_hold": cfg.yield_hold,
+        "regulation_time_step": cfg.regulation_time_step,
+        "yield_before_path": cfg.yield_before_path,
+        "conflict_full_width": cfg.conflict_full_width,
         "screen_width": 600,
         "screen_height": 600,
         "centering_position": [0.5, 0.6],
@@ -271,6 +330,81 @@ def route_min_conflict_ttc(
         if same_conflict_window or already_in_center:
             best_ttc = min(best_ttc, max(ego_time, other_time))
     return best_ttc
+
+
+def _route_samples(vehicle, length: float, step: float) -> list:
+    """(distance ahead, position, heading) along a vehicle's planned route."""
+    route = getattr(vehicle, "route", None) or [vehicle.lane_index]
+    s0 = float(vehicle.lane.local_coordinates(vehicle.position)[0])
+    network = vehicle.road.network
+    samples = []
+    for ds in np.arange(0.0, length + 1e-6, step):
+        position, heading = network.position_heading_along_route(route, s0 + ds, 0, vehicle.lane_index)
+        samples.append((float(ds), np.asarray(position, dtype=np.float32), float(heading)))
+    return samples
+
+
+def route_path_obstacle_ttc(
+    env: gym.Env,
+    path_length: float = 30.0,
+    step: float = 1.0,
+    margin: float = 0.5,
+    stopped_speed: float = 1.0,
+    min_ego_speed: float = 1.0,
+) -> float:
+    """Time for the ego to reach a stopped/slow vehicle whose footprint lies on its route ahead.
+
+    ``route_min_conflict_ttc`` only counts vehicles moving towards the intersection centre, so a
+    vehicle stopped across the ego's path reads as no risk. Here the ego footprint is swept along
+    its route and the first overlap with such a vehicle's current footprint at ``ds`` metres gives
+    ``ds / max(ego speed, min_ego_speed)``.
+    """
+    from highway_env import utils as hw_utils
+
+    ego = getattr(env.unwrapped, "vehicle", None)
+    road = getattr(env.unwrapped, "road", None)
+    if ego is None or road is None:
+        return math.inf
+    ego_position = np.asarray(ego.position, dtype=np.float32)
+    candidates = [
+        other
+        for other in road.vehicles
+        if other is not ego
+        and abs(float(getattr(other, "speed", 0.0))) < stopped_speed
+        and float(np.linalg.norm(np.asarray(other.position) - ego_position)) <= path_length + 10.0
+    ]
+    if not candidates:
+        return math.inf
+    try:
+        samples = _route_samples(ego, path_length, step)
+    except Exception:
+        return math.inf
+    ego_length = float(getattr(ego, "LENGTH", 5.0)) + margin
+    ego_width = float(getattr(ego, "WIDTH", 2.0)) + margin
+    for ds, position, heading in samples[1:]:
+        for other in candidates:
+            other_position = np.asarray(other.position, dtype=np.float32)
+            if float(np.linalg.norm(other_position - position)) > 8.0:
+                continue
+            if hw_utils.rotated_rectangles_intersect(
+                (position, ego_length, ego_width, heading),
+                (
+                    other_position,
+                    float(getattr(other, "LENGTH", 5.0)) + margin,
+                    float(getattr(other, "WIDTH", 2.0)) + margin,
+                    float(getattr(other, "heading", 0.0)),
+                ),
+            ):
+                return ds / max(float(getattr(ego, "speed", 0.0)), min_ego_speed)
+    return math.inf
+
+
+def route_conflict_cue(env: gym.Env, cfg) -> float:
+    """Conflict time used by the observation, the reward and progress assist (``cfg.conflict_cue``)."""
+    ttc = route_min_conflict_ttc(env)
+    if getattr(cfg, "conflict_cue", "center") == "path":
+        ttc = min(ttc, route_path_obstacle_ttc(env))
+    return ttc
 
 
 def raw_observation_ttc(obs: np.ndarray, max_distance: float = 70.0) -> float:
@@ -570,7 +704,7 @@ def route_attention_features(observation, env: gym.Env, cfg: RouteIntersectionCo
         )
 
     state = ego_route_state(env)
-    ttc = route_min_conflict_ttc(env)
+    ttc = route_conflict_cue(env, cfg)
     arrived = has_arrived(env, {})
     target_speed = route_target_speed(state["dist_center"], ttc, state["exit_lane"], arrived, cfg)
     ttc_feature = min(ttc, 10.0) / 10.0 if math.isfinite(ttc) else 1.0
@@ -658,7 +792,7 @@ class RouteCreepingRewardWrapper(gym.Wrapper):
         dist_center = state["dist_center"]
         exit_lane = state["exit_lane"]
         ttc = route_min_ttc(self.env)
-        conflict_ttc = route_min_conflict_ttc(self.env)
+        conflict_ttc = route_conflict_cue(self.env, self.cfg)
         if math.isfinite(ttc):
             self.min_ttc_seen = min(self.min_ttc_seen, ttc)
         if math.isfinite(conflict_ttc):
@@ -929,7 +1063,7 @@ class RouteSafetyEllipseShieldWrapper(gym.Wrapper):
         safe_candidates = [candidate for candidate, result in evaluations.items() if result["safe"]]
         if not safe_candidates:
             return None
-        conflict_ttc = route_min_conflict_ttc(self.env)
+        conflict_ttc = route_conflict_cue(self.env, self.cfg)
         desired_speed = route_target_speed(
             state["dist_center"],
             conflict_ttc,
@@ -1024,6 +1158,41 @@ class RouteSafetyEllipseShieldWrapper(gym.Wrapper):
         direction = np.asarray([math.cos(heading), math.sin(heading)], dtype=np.float32)
         return position + direction * mean_speed * float(t)
 
+    def _stopped_footprint_clearance(self, ego, action: int, other, times: np.ndarray) -> float:
+        """+1 if the ego footprint swept along its route misses a stopped vehicle, else -1.
+
+        The ego covers the distance of the same speed profile as ``_predict_ego_position`` but
+        along its planned route (turns included), with a small margin around both footprints.
+        """
+        from highway_env import utils as hw_utils
+
+        route = getattr(ego, "route", None) or [ego.lane_index]
+        try:
+            s0 = float(ego.lane.local_coordinates(ego.position)[0])
+        except Exception:
+            return 1.0
+        speed = float(getattr(ego, "speed", 0.0))
+        target_speed = self._candidate_target_speed(ego, action)
+        margin = 2.0 * float(self.cfg.safety_footprint_margin)
+        other_box = (
+            np.asarray(other.position, dtype=np.float32),
+            float(getattr(other, "LENGTH", 5.0)) + margin,
+            float(getattr(other, "WIDTH", 2.0)) + margin,
+            float(getattr(other, "heading", 0.0)),
+        )
+        ego_length = float(getattr(ego, "LENGTH", 5.0)) + margin
+        ego_width = float(getattr(ego, "WIDTH", 2.0)) + margin
+        network = ego.road.network
+        for t in times:
+            t_float = float(t)
+            max_delta = float(self.cfg.safety_max_accel) * t_float
+            future_speed = speed + float(np.clip(target_speed - speed, -max_delta, max_delta))
+            travelled = max(0.0, 0.5 * (speed + future_speed) * t_float)
+            position, heading = network.position_heading_along_route(route, s0 + travelled, 0, ego.lane_index)
+            if hw_utils.rotated_rectangles_intersect((position, ego_length, ego_width, heading), other_box):
+                return -1.0
+        return 1.0
+
     def _evaluate_candidate(self, action: int) -> dict:
         ego = getattr(self.env.unwrapped, "vehicle", None)
         road = getattr(self.env.unwrapped, "road", None)
@@ -1053,18 +1222,35 @@ class RouteSafetyEllipseShieldWrapper(gym.Wrapper):
             if float(np.linalg.norm(other_position - ego_position)) > self.cfg.safety_neighbor_range:
                 continue
             neighbor_count += 1
+            if self.cfg.safety_stopped_footprint and abs(float(getattr(other, "speed", 0.0))) < 0.5:
+                h = self._stopped_footprint_clearance(ego, action, other, times)
+                if h < min_h:
+                    min_h = h
+                    min_center_distance = float(np.linalg.norm(other_position - ego_position))
+                    required_at_min = 0.0
+                continue
             other_velocity = _vehicle_velocity(other)
             other_heading = float(getattr(other, "heading", 0.0))
             other_length = float(getattr(other, "LENGTH", getattr(other, "length", 5.0)))
             other_width = float(getattr(other, "WIDTH", getattr(other, "width", 2.0)))
             current_pair_distance = float(np.linalg.norm(other_position - ego_position))
+            other_deceleration = 0.0
+            if self.cfg.safety_braking_prediction:
+                other_action = getattr(other, "action", None) or {}
+                other_deceleration = max(0.0, -float(other_action.get("acceleration", 0.0)))
+            other_speed = float(np.linalg.norm(other_velocity))
             ego_conflict_times: list[float] = []
             other_conflict_times: list[float] = []
 
             for t in times:
                 t_float = float(t)
                 future_ego = self._predict_ego_position(ego, action, t_float)
-                future_other = other_position + other_velocity * t_float
+                if other_deceleration > 0.0 and other_speed > 1e-3:
+                    t_move = min(t_float, other_speed / other_deceleration)
+                    travelled = other_speed * t_move - 0.5 * other_deceleration * t_move**2
+                    future_other = other_position + other_velocity / other_speed * travelled
+                else:
+                    future_other = other_position + other_velocity * t_float
                 ego_conflict = float(np.linalg.norm(future_ego)) <= self.cfg.safety_conflict_radius
                 other_conflict = float(np.linalg.norm(future_other)) <= self.cfg.safety_conflict_radius
                 if ego_conflict:
@@ -1559,6 +1745,20 @@ def evaluate_route_agent(
                 "discard_social_crashes": bool(cfg.discard_social_crashes),
                 "discard_spawn_conflicts": bool(cfg.discard_spawn_conflicts),
                 "clear_crashed_vehicles": bool(cfg.clear_crashed_vehicles),
+                "occupancy_yield": bool(cfg.occupancy_yield),
+                "npc_no_reverse": bool(cfg.npc_no_reverse),
+                "regulation_frequency": cfg.regulation_frequency or 2,
+                "regulation_horizon": cfg.regulation_horizon or 3.0,
+                "crossing_brake": bool(cfg.crossing_brake),
+                "defensive_yield": bool(cfg.defensive_yield),
+                "yield_hold": cfg.yield_hold if cfg.yield_hold is not None else 0.0,
+                "regulation_time_step": cfg.regulation_time_step or 0.25,
+                "yield_before_path": bool(cfg.yield_before_path),
+                "conflict_full_width": bool(cfg.conflict_full_width),
+                "conflict_cue": cfg.conflict_cue,
+                "observe_behind": bool(cfg.observe_behind),
+                "safety_stopped_footprint": bool(cfg.safety_stopped_footprint),
+                "safety_braking_prediction": bool(cfg.safety_braking_prediction),
                 "time_to_collision_s": steps / cfg.policy_frequency if collided else np.nan,
                 "min_ttc": final_info.get("min_ttc_seen", np.nan),
                 "min_conflict_ttc": final_info.get("min_conflict_ttc_seen", np.nan),

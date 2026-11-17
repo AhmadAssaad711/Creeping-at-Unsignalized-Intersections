@@ -45,6 +45,62 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Remove crashed social vehicles (wrecks) from the road each step; off = native HighwayEnv.",
     )
+    parser.add_argument(
+        "--occupancy-yield",
+        action="store_true",
+        help="Vehicles inside the intersection or stopped keep the right of way; off = native priorities.",
+    )
+    parser.add_argument("--npc-no-reverse", action="store_true", help="Social vehicles stop at 0 m/s instead of reversing.")
+    parser.add_argument("--regulation-frequency", type=int, default=None, help="Conflict checks per second (native 2).")
+    parser.add_argument("--regulation-horizon", type=float, default=None, help="Conflict look-ahead [s] (native 3).")
+    parser.add_argument(
+        "--crossing-brake",
+        action="store_true",
+        help="The vehicle with the right of way brakes when the yielding one can no longer stop.",
+    )
+    parser.add_argument(
+        "--defensive-yield",
+        action="store_true",
+        help="NPCs yield to the ego once it is inside the intersection, whatever the lane priorities.",
+    )
+    parser.add_argument("--yield-hold", type=float, default=None, help="Minimum yield duration [s] (native 0).")
+    parser.add_argument(
+        "--regulation-time-step", type=float, default=None, help="Conflict sampling step [s] (native 0.25)."
+    )
+    parser.add_argument(
+        "--yield-before-path",
+        action="store_true",
+        help="Yielding NPCs stop before the other vehicle's path; NPCs already inside it drive on to clear it.",
+    )
+    parser.add_argument(
+        "--conflict-full-width",
+        action="store_true",
+        help="Regulation conflict boxes use the full vehicle width + 0.4 m (native 0.9 x width).",
+    )
+    parser.add_argument(
+        "--conflict-cue",
+        choices=["center", "path"],
+        default="center",
+        help="Policy conflict cue: centre-approach time (models trained so far) or also stopped vehicles on the route.",
+    )
+    parser.add_argument(
+        "--observe-behind",
+        action="store_true",
+        help="Observation keeps vehicles behind the ego and ranks by Euclidean distance (needs a model trained with it).",
+    )
+    parser.add_argument(
+        "--shield-braking",
+        action="store_true",
+        help="Safety shield predicts braking vehicles with their deceleration instead of constant velocity.",
+    )
+    parser.add_argument(
+        "--shield-footprint",
+        action="store_true",
+        help="Safety shield checks stopped vehicles with route-swept footprints instead of inflated ellipses.",
+    )
+    parser.add_argument(
+        "--model-path", type=Path, default=None, help="Override the learned policy's model file."
+    )
     args = parser.parse_args()
     if args.initial_vehicles < MIN_INITIAL_VEHICLES:
         parser.error(f"--initial-vehicles must be at least {MIN_INITIAL_VEHICLES} for this benchmark")
@@ -61,6 +117,20 @@ def main() -> None:
         "duration": args.duration,
         "negotiating_traffic": False,
         "clear_crashed_vehicles": args.clear_crashed_vehicles,
+        "occupancy_yield": args.occupancy_yield,
+        "npc_no_reverse": args.npc_no_reverse,
+        "regulation_frequency": args.regulation_frequency,
+        "regulation_horizon": args.regulation_horizon,
+        "crossing_brake": args.crossing_brake,
+        "defensive_yield": args.defensive_yield,
+        "yield_hold": args.yield_hold,
+        "regulation_time_step": args.regulation_time_step,
+        "yield_before_path": args.yield_before_path,
+        "conflict_full_width": args.conflict_full_width,
+        "conflict_cue": args.conflict_cue,
+        "observe_behind": args.observe_behind,
+        "safety_stopped_footprint": args.shield_footprint,
+        "safety_braking_prediction": args.shield_braking,
     }
     variant = "creeping"
     use_attention_obs = True
@@ -109,10 +179,14 @@ def main() -> None:
         model = RouteFastPolicy()
         variant = "standard"
     elif args.policy == "trained_safety_interaction_v3":
-        model_path = args.results_dir / "models" / f"{args.maneuver}_ppo_attention_safety12_05_interaction_v3_5000.zip"
+        model_path = args.model_path or (
+            args.results_dir / "models" / f"{args.maneuver}_ppo_attention_safety12_05_interaction_v3_5000.zip"
+        )
         model = load_route_ppo(model_path, device="cpu")
     else:
-        model_path = args.results_dir / "models" / f"{args.maneuver}_ppo_attention_bc_creeping_calibrated_v2.zip"
+        model_path = args.model_path or (
+            args.results_dir / "models" / f"{args.maneuver}_ppo_attention_bc_creeping_calibrated_v2.zip"
+        )
         model = load_route_ppo(model_path, device="cpu")
 
     tag = f"benchmark{args.initial_vehicles}_{str(args.spawn_probability).replace('.', '_')}"
@@ -137,6 +211,7 @@ def main() -> None:
             "surrounding_vehicle_control": "unmodified_highway_env_IDMVehicle",
             "simulator_crash": False,
             "worker_seed": args.seed,
+            "model_path": "" if args.policy == "fast_non_creeping" else str(model_path),
         }
     )
     for key, value in list(row.items()):

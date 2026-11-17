@@ -44,6 +44,66 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Remove crashed social vehicles (wrecks) from the road each step; off = native HighwayEnv.",
     )
+    parser.add_argument(
+        "--occupancy-yield",
+        action="store_true",
+        help="Vehicles inside the intersection or stopped keep the right of way; off = native priorities.",
+    )
+    parser.add_argument("--npc-no-reverse", action="store_true", help="Social vehicles stop at 0 m/s instead of reversing.")
+    parser.add_argument("--regulation-frequency", type=int, default=None, help="Conflict checks per second (native 2).")
+    parser.add_argument("--regulation-horizon", type=float, default=None, help="Conflict look-ahead [s] (native 3).")
+    parser.add_argument(
+        "--crossing-brake",
+        action="store_true",
+        help="The vehicle with the right of way brakes when the yielding one can no longer stop.",
+    )
+    parser.add_argument(
+        "--defensive-yield",
+        action="store_true",
+        help="NPCs yield to the ego once it is inside the intersection, whatever the lane priorities.",
+    )
+    parser.add_argument("--yield-hold", type=float, default=None, help="Minimum yield duration [s] (native 0).")
+    parser.add_argument(
+        "--regulation-time-step", type=float, default=None, help="Conflict sampling step [s] (native 0.25)."
+    )
+    parser.add_argument(
+        "--yield-before-path",
+        action="store_true",
+        help="Yielding NPCs stop before the other vehicle's path; NPCs already inside it drive on to clear it.",
+    )
+    parser.add_argument(
+        "--conflict-full-width",
+        action="store_true",
+        help="Regulation conflict boxes use the full vehicle width + 0.4 m (native 0.9 x width).",
+    )
+    parser.add_argument(
+        "--conflict-cue",
+        choices=["center", "path"],
+        default="center",
+        help="Policy conflict cue: centre-approach time (models trained so far) or also stopped vehicles on the route.",
+    )
+    parser.add_argument(
+        "--observe-behind",
+        action="store_true",
+        help="Observation keeps vehicles behind the ego and ranks by Euclidean distance (needs a model trained with it).",
+    )
+    parser.add_argument(
+        "--shield-braking",
+        action="store_true",
+        help="Safety shield predicts braking vehicles with their deceleration instead of constant velocity.",
+    )
+    parser.add_argument(
+        "--shield-footprint",
+        action="store_true",
+        help="Safety shield checks stopped vehicles with route-swept footprints instead of inflated ellipses.",
+    )
+    parser.add_argument(
+        "--model-override",
+        nargs="*",
+        default=[],
+        metavar="POLICY=PATH",
+        help="Use PATH as the model of POLICY (e.g. learned_creeping=models/left_ft.zip).",
+    )
     args = parser.parse_args()
     if args.initial_vehicles < MIN_INITIAL_VEHICLES:
         parser.error(f"--initial-vehicles must be at least {MIN_INITIAL_VEHICLES} for this benchmark")
@@ -84,6 +144,7 @@ def main() -> None:
     worker = Path(__file__).resolve().parent / "route_episode_worker.py"
     all_rows: list[dict] = []
     all_summaries: list[pd.DataFrame] = []
+    overrides = dict(item.split("=", 1) for item in args.model_override)
 
     for maneuver_index, maneuver in enumerate(args.maneuvers):
         for policy_index, policy in enumerate(args.policies):
@@ -114,6 +175,36 @@ def main() -> None:
                 ]
                 if args.clear_crashed_vehicles:
                     cmd.append("--clear-crashed-vehicles")
+                if args.occupancy_yield:
+                    cmd.append("--occupancy-yield")
+                if args.npc_no_reverse:
+                    cmd.append("--npc-no-reverse")
+                if args.regulation_frequency:
+                    cmd += ["--regulation-frequency", str(args.regulation_frequency)]
+                if args.regulation_horizon:
+                    cmd += ["--regulation-horizon", str(args.regulation_horizon)]
+                if args.crossing_brake:
+                    cmd.append("--crossing-brake")
+                if args.defensive_yield:
+                    cmd.append("--defensive-yield")
+                if args.yield_hold is not None:
+                    cmd += ["--yield-hold", str(args.yield_hold)]
+                if args.regulation_time_step:
+                    cmd += ["--regulation-time-step", str(args.regulation_time_step)]
+                if args.yield_before_path:
+                    cmd.append("--yield-before-path")
+                if args.conflict_full_width:
+                    cmd.append("--conflict-full-width")
+                if args.conflict_cue != "center":
+                    cmd += ["--conflict-cue", args.conflict_cue]
+                if args.observe_behind:
+                    cmd.append("--observe-behind")
+                if args.shield_footprint:
+                    cmd.append("--shield-footprint")
+                if args.shield_braking:
+                    cmd.append("--shield-braking")
+                if policy in overrides:
+                    cmd += ["--model-path", overrides[policy]]
                 completed = subprocess.run(cmd, cwd=Path.cwd(), capture_output=True, text=True, timeout=90)
                 if completed.returncode == 0:
                     try:
@@ -152,6 +243,21 @@ def main() -> None:
             summary["surrounding_vehicle_control"] = "unmodified_highway_env_IDMVehicle"
             summary["simulator_crash_rate"] = df["simulator_crash"].astype(bool).mean()
             summary["clear_crashed_vehicles"] = bool(args.clear_crashed_vehicles)
+            summary["occupancy_yield"] = bool(args.occupancy_yield)
+            summary["npc_no_reverse"] = bool(args.npc_no_reverse)
+            summary["regulation_frequency"] = args.regulation_frequency or 2
+            summary["regulation_horizon"] = args.regulation_horizon or 3.0
+            summary["crossing_brake"] = bool(args.crossing_brake)
+            summary["defensive_yield"] = bool(args.defensive_yield)
+            summary["yield_hold"] = args.yield_hold if args.yield_hold is not None else 0.0
+            summary["regulation_time_step"] = args.regulation_time_step or 0.25
+            summary["yield_before_path"] = bool(args.yield_before_path)
+            summary["conflict_full_width"] = bool(args.conflict_full_width)
+            summary["conflict_cue"] = args.conflict_cue
+            summary["observe_behind"] = bool(args.observe_behind)
+            summary["safety_stopped_footprint"] = bool(args.shield_footprint)
+            summary["safety_braking_prediction"] = bool(args.shield_braking)
+            summary["model_override"] = overrides.get(policy, "")
             summary_path = args.results_dir / f"{tag}_{maneuver}_{policy}_{args.episodes}eps_subprocess_summary.csv"
             summary.to_csv(summary_path, index=False)
             all_summaries.append(summary)
