@@ -75,7 +75,11 @@ def main():
         policy_kwargs=continuous_policy_kwargs(cfg, log_std_init), seed=args.seed, device="cpu", verbose=1,
     )
     if init:
-        model.policy.load_state_dict(init.policy.state_dict())
+        from creeping.pomdp_policy import load_mdp_into
+
+        widened = load_mdp_into(model, args.init)  # exact copy; POMDP inputs (if any) get zero-initialised weights
+        if widened:
+            print("transferred with zero-initialised new inputs:", widened, flush=True)
 
     meta = dict(vars(args), init=str(args.init), out=str(out), overrides=overrides, config=config_dict(cfg))
     (out / "meta.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")

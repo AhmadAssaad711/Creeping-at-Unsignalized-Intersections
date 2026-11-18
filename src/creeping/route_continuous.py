@@ -74,6 +74,16 @@ class ContinuousRouteConfig:
     # Observation
     observe_acceleration: bool = True
     path_length: float = 40.0
+    # Actor observation for the POMDP study (creeping.pomdp). "mdp" is the original observation, bit for
+    # bit; "deployable" uses detected vehicles only and no NPC plan/controller features. The reward,
+    # termination and teacher always read the simulator (``extra`` in _observe), whatever is set here.
+    obs_mode: str = "mdp"
+    occlusion: bool = False            # corner building between the ego road and approach o1
+    occluder_setback: float = 3.0      # building setback from the lane edges [m]
+    visibility_features: bool = False  # + 2 geometric visibility values of approach o1
+    belief: str = "none"               # "none" | "grid" | "single": explicit belief over approach o1
+    belief_in_obs: bool = False        # append the belief grid to the observation
+    approach_model: str = ""           # fitted motion model / priors (.npz); kinematic fallback if empty
     # Reward
     w_progress: float = 0.1
     w_time: float = 0.1
@@ -224,7 +234,10 @@ class ContinuousRouteEnv(gym.Wrapper):
     def __init__(self, env: gym.Env, cfg: ContinuousRouteConfig):
         super().__init__(env)
         self.cfg = cfg
-        size = cfg.vehicles_count * TOKEN_FEATURES + AUX_FEATURES
+        from creeping.pomdp import PomdpState, load_model, observation_size
+
+        size = observation_size(cfg)
+        self._pomdp = PomdpState(cfg, load_model(cfg)) if cfg.obs_mode != "mdp" else None
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, shape=(size,), dtype=np.float32)
         self.action_space = gym.spaces.Box(-1.0, 1.0, shape=(1,), dtype=np.float32)
         self._reset_stats()
@@ -262,6 +275,8 @@ class ContinuousRouteEnv(gym.Wrapper):
         u = self.env.unwrapped
         self.prev_position = np.asarray(u.vehicle.position, dtype=float).copy()
         new_social_crashes(self.env, self.seen_social)
+        if self._pomdp is not None:
+            self._pomdp.reset()
         return self._observe()[0], info
 
     def step(self, action):
@@ -326,6 +341,8 @@ class ContinuousRouteEnv(gym.Wrapper):
             min_path_ttc=st["min_path_ttc"], min_center_ttc=st["min_center_ttc"], social_crashes=st["social_crashes"],
             traffic_delay_s=st["traffic_delay"], episode_time_s=float(u.time), creep_reward=st["creep_reward"],
         )
+        if self._pomdp is not None:
+            info["pomdp"] = self._pomdp.last
         # The time limit is a true terminal: time remaining is part of the observation.
         return obs, float(reward), done, False, info
 
@@ -391,6 +408,10 @@ class ContinuousRouteEnv(gym.Wrapper):
         extra = dict(path_ttc=path_ttc, center_ttc=center_ttc, obstacle_d=obstacle_d, obstacle=obstacle,
                      dist_center=float(np.linalg.norm(ego_pos)), exit_lane=exit_lane)
         self.last_extra = extra
+        if self._pomdp is not None:
+            from creeping.pomdp import deployable_observation
+
+            obs = deployable_observation(self, self._pomdp)
         return obs, extra
 
 
@@ -420,14 +441,27 @@ def make_continuous_vec_env(cfg: ContinuousRouteConfig, n_envs: int, seed: int, 
 
 
 def continuous_policy_kwargs(cfg: ContinuousRouteConfig, log_std_init: float = -1.0) -> dict:
+    from creeping.pomdp import observation_size
+
+    extra = observation_size(cfg) - (cfg.vehicles_count * TOKEN_FEATURES + AUX_FEATURES)
+    extractor_kwargs = {
+        "features_dim": 128,
+        "vehicles_count": cfg.vehicles_count,
+        "token_features": TOKEN_FEATURES,
+        "aux_features": AUX_FEATURES,
+    }
+    if extra > 0:  # POMDP inputs (visibility, belief) join after vehicle aggregation
+        from creeping.pomdp_policy import ExtendedAttentionExtractor
+
+        return {
+            "features_extractor_class": ExtendedAttentionExtractor,
+            "features_extractor_kwargs": dict(extractor_kwargs, extra_features=extra),
+            "net_arch": {"pi": [128, 64], "vf": [128, 64]},
+            "log_std_init": log_std_init,
+        }
     return {
         "features_extractor_class": NearVehicleAttentionExtractor,
-        "features_extractor_kwargs": {
-            "features_dim": 128,
-            "vehicles_count": cfg.vehicles_count,
-            "token_features": TOKEN_FEATURES,
-            "aux_features": AUX_FEATURES,
-        },
+        "features_extractor_kwargs": extractor_kwargs,
         "net_arch": {"pi": [128, 64], "vf": [128, 64]},
         "log_std_init": log_std_init,
     }
