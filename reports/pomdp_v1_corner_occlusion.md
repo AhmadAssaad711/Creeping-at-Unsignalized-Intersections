@@ -175,7 +175,65 @@ mostly available by commitment for a policy that creeps. The belief can still ch
 fast* the ego creeps and commits (efficiency, timeouts). It is less likely to change collisions,
 unless fine-tuning without the belief learns to commit earlier.
 
-## 9. Assumptions and open points
+## 9. Pilot results: D vs E (one training seed)
+
+D and E: training seed 0, 100k PPO steps after 15,360 critic warm-up steps (`pilot/launch_pilot.sh`).
+Evaluated on the same pilot seeds 470000-470199 with their own observations (`eval/run_DE.sh`).
+**final** = end of the budget (pre-specified comparison); **best** = highest 20-episode validation
+(both at 25k steps; 20 episodes cannot separate the checkpoints, so this is noisy).
+
+| run | success % | collision % | timeout % | time to arrive (s) | median commit time (s) | speed at commitment (m/s) | creep-zone speed (m/s) | stopped time (s) |
+|---|---|---|---|---|---|---|---|---|
+| C frozen | 87.5 [82.2, 91.4] | 3.5 [1.7, 7.0] | 9.0 [5.8, 13.8] | 14.92 | 8.4 | 3.20 | 3.55 | 1.12 |
+| D final | 92.5 [88.0, 95.4] | 3.5 [1.7, 7.0] | 4.0 [2.0, 7.7] | 14.26 | 8.3 | 3.43 | 3.92 | 0.50 |
+| E final | 89.5 [84.5, 93.0] | 1.5 [0.5, 4.3] | 9.0 [5.8, 13.8] | 14.49 | 8.4 | 3.28 | 3.66 | 1.05 |
+| D best (25k) | 90.0 [85.1, 93.4] | 3.0 [1.4, 6.4] | 7.0 [4.2, 11.4] | 14.20 | 7.6 | 3.22 | 3.78 | 0.94 |
+| E best (25k) | 92.0 [87.4, 95.0] | 2.0 [0.8, 5.0] | 6.0 [3.5, 10.2] | 16.56 | 9.7 | 2.79 | 3.13 | 0.71 |
+
+Paired tests on the same seeds (exact McNemar on discordant episodes):
+
+- D final vs E final: collisions only in D 5, only in E 1 (p = 0.22); timeouts only in E 13, only in D 3
+  (**p = 0.021**); successes p = 0.21. Time to arrive when both succeed: E +0.24 s (95% CI +-0.09, n = 174).
+- D best vs E best: no difference (collisions p = 0.69, timeouts p = 0.82, successes p = 0.52).
+- C vs D final: fine-tuning under occlusion converts timeouts into arrivals (timeouts 15 only in C,
+  5 only in D, p = 0.041); collisions unchanged (5 vs 5).
+- Collision partners: D final ir1 4, ir2 2, il1 1; E final ir2 1, ir1 1, il1 1. Partner detected at
+  commitment in every case except one (E best: 1 hidden).
+- Belief quality does not depend on the policy: Brier in occluded cells 0.0745 (C), 0.0745 (D),
+  0.0744 (E) against 0.083 for the base rate. Calibrated below 0.2 (most cell-steps); the few
+  cell-steps predicted 0.2-0.4 (n = 158) were all empty (`eval/belief_calibration.png`).
+
+Matched controlled scenes (`eval/mech_plots.py`, `eval/mechanism_scenes_stopline.png`,
+`mechanism_scenes_approach.png`; final checkpoints, deterministic):
+
+| scene | C frozen | D final | E final |
+|---|---|---|---|
+| stop line, o1 empty: commitment / arrival | 2.8 s / 7.8 s | 3.2 s / 8.4 s | 5.6 s / 11.0 s |
+| stop line, car at 40 m, 8 m/s: detection / commitment / arrival | 2.0 / 3.6 / 12.6 s | 2.4 / 4.0 / 10.0 s | 3.8 / 4.8 / 12.4 s |
+| who goes first | ego; the o1 car stops at the CZ edge for ~4 s | ego; o1 car stops ~3 s | o1 car passes, then ego |
+| approaching at 5 m/s from s = 80 m | commits before the reveal in both scenes (all three) | | |
+
+E waits ~2.5 s at the stop line before creeping (also on the empty road, where waiting reveals
+nothing), then lets the priority car pass; C and D commit while the car is ~10 m out and rely on it
+yielding.
+
+**Pilot reading.** With one training seed, the belief gives a more conservative policy (fewer
+collisions, not significant; more timeouts, p = 0.02) at the final checkpoint and no difference at the
+early checkpoint. The two checkpoints disagree, so seed and checkpoint variance are at least as
+large as any belief effect. In this geometry collisions happen with vehicles that were visible
+at commitment, which limits what a belief over hidden traffic can fix.
+
+Before the full study:
+
+1. Use at least 3 training seeds per arm and the standard selection (top 3 by validation ->
+   100-episode re-validation -> 250-episode test), as for the MDP.
+2. Decide the geometry: keep it (the belief question is about creeping efficiency), or make the
+   hidden region matter at commitment (shorter sensor range, a building closer to the road, or a
+   parked-vehicle occluder; the last was deferred in v1).
+3. Optionally check whether E's longer wait at the stop line comes from the belief inputs (zero them at
+   test time) or from seed variance.
+
+## 10. Assumptions and open points
 
 - Range is measured from the ego centre (MDP convention) while line of sight starts at the front
   bumper; a sensor-centred range would change B's candidate set slightly.
