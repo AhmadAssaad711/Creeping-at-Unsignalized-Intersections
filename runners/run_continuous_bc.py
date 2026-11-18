@@ -21,10 +21,10 @@ import numpy as np
 
 
 def _collect(job):
-    seeds, noisy_flags, gamma, noise_sigma = job
-    from creeping.route_continuous import ContinuousCreepingTeacher, ContinuousRouteConfig, make_continuous_env
+    seeds, noisy_flags, gamma, noise_sigma, overrides = job
+    from creeping.route_continuous import ContinuousCreepingTeacher, ContinuousRouteConfig, make_continuous_env, replace
 
-    cfg = ContinuousRouteConfig()
+    cfg = replace(ContinuousRouteConfig(), **overrides)
     env = make_continuous_env(cfg)
     teacher = ContinuousCreepingTeacher(cfg)
     obs_l, act_l, ret_l, stats = [], [], [], []
@@ -69,8 +69,13 @@ def main():
     ap.add_argument("--log-std", type=float, default=-1.0)
     ap.add_argument("--value-weight", type=float, default=0.5)
     ap.add_argument("--train-seed", type=int, default=0)
+    ap.add_argument("--cfg", action="append", default=[], metavar="KEY=VALUE",
+                    help="ContinuousRouteConfig override, e.g. teacher_mode=stopgo (repeatable)")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    from creeping.route_continuous import parse_overrides
+
+    overrides = parse_overrides(args.cfg)
     t0 = time.time()
 
     data_path = args.out / "bc_dataset.npz"
@@ -82,7 +87,7 @@ def main():
         rng = np.random.default_rng(args.train_seed)
         seeds = list(range(args.seed_start, args.seed_start + args.episodes))
         noisy = list(rng.random(len(seeds)) < args.noisy_fraction)
-        jobs = [(seeds[i::args.workers], noisy[i::args.workers], args.gamma, args.noise_sigma) for i in range(args.workers)]
+        jobs = [(seeds[i::args.workers], noisy[i::args.workers], args.gamma, args.noise_sigma, overrides) for i in range(args.workers)]
         with mp.get_context("spawn").Pool(args.workers) as pool:
             parts = pool.map(_collect, jobs)
         obs = np.concatenate([p[0] for p in parts])
@@ -99,9 +104,9 @@ def main():
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv
 
-    from creeping.route_continuous import ContinuousRouteConfig, config_dict, continuous_policy_kwargs, make_continuous_env
+    from creeping.route_continuous import ContinuousRouteConfig, config_dict, continuous_policy_kwargs, make_continuous_env, replace
 
-    cfg = ContinuousRouteConfig()
+    cfg = replace(ContinuousRouteConfig(), **overrides)
     torch.manual_seed(args.train_seed)
     venv = DummyVecEnv([lambda: make_continuous_env(cfg, seed=args.seed_start)])
     model = PPO("MlpPolicy", venv, policy_kwargs=continuous_policy_kwargs(cfg, args.log_std), gamma=args.gamma,
