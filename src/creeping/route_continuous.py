@@ -18,6 +18,8 @@ No hand-designed target speed is observed or rewarded.
 
 Reward per decision step: progress [m] * w_progress - w_time - w_accel (a/3)^2 - w_jerk (da/6)^2
 - w_risk * max(0, 1 - path_conflict_time / risk_ttc); terminal +arrive / -collision / -timeout.
+Optional creeping reward (w_creep > 0): creep-zone speed band, too-fast, needless-stop and
+slow-while-conflicting (path TTC) terms; see ContinuousRouteConfig.
 The episode ends at arrival, ego collision or the time limit; the time limit is a true terminal
 (time remaining is observed), so it is reported as ``terminated`` and PPO does not bootstrap it.
 """
@@ -82,6 +84,26 @@ class ContinuousRouteConfig:
     arrive_reward: float = 20.0
     collision_penalty: float = 50.0
     timeout_penalty: float = 10.0
+    # Creeping reward (off when w_creep = 0). Inside the creep zone (within creep_radius of the
+    # centre, not yet on the exit lane), per decision step and scaled by w_creep:
+    #   +creep_band_bonus             if creep_band_low <= v <= creep_band_high
+    #   -creep_fast_penalty*(v-high)  if v > creep_band_high
+    #   -creep_idle_penalty*(low-v)   if v < creep_band_low and path TTC > creep_ttc (way clear)
+    #   +creep_conflict_bonus if v <= high, else -creep_conflict_penalty,  when path TTC < creep_ttc
+    # With the default progress/time weights the band bonus moves the in-zone break-even speed
+    # from 5 to 2.5 m/s, so crawling with nothing coming still costs reward.
+    w_creep: float = 0.0
+    creep_radius: float = 22.0
+    creep_band_low: float = 0.8
+    creep_band_high: float = 4.8
+    creep_ttc: float = 3.5
+    creep_band_bonus: float = 0.05
+    creep_fast_penalty: float = 0.10
+    creep_idle_penalty: float = 0.10
+    creep_conflict_bonus: float = 0.05
+    creep_conflict_penalty: float = 0.10
+    # Scripted teacher: "creep" (creeping teacher) or "stopgo" (no creep band: stop or go at 8.5 m/s).
+    teacher_mode: str = "creep"
 
 
 def simulator_dict(cfg: ContinuousRouteConfig) -> dict:
@@ -214,7 +236,25 @@ class ContinuousRouteEnv(gym.Wrapper):
         self.steps = 0
         self.seen_social: list = []
         self.stats = dict(progress=0.0, accel_sq=0.0, jerk_sq=0.0, zone_steps=0, zone_speed=0.0, stop_steps=0,
-                          min_path_ttc=math.inf, min_center_ttc=math.inf, social_crashes=0, traffic_delay=0.0)
+                          min_path_ttc=math.inf, min_center_ttc=math.inf, social_crashes=0, traffic_delay=0.0,
+                          creep_reward=0.0)
+
+    def _creep_reward(self, speed: float, extra: dict, path_ttc: float) -> float:
+        cfg = self.cfg
+        if extra["exit_lane"] or extra["dist_center"] > cfg.creep_radius:
+            return 0.0
+        lo, hi = cfg.creep_band_low, cfg.creep_band_high
+        conflict = math.isfinite(path_ttc) and path_ttc < cfg.creep_ttc
+        r = 0.0
+        if lo <= speed <= hi:
+            r += cfg.creep_band_bonus
+        elif speed > hi:
+            r -= cfg.creep_fast_penalty * (speed - hi)
+        elif not conflict:
+            r -= cfg.creep_idle_penalty * (lo - speed)
+        if conflict:
+            r += cfg.creep_conflict_bonus if speed <= hi else -cfg.creep_conflict_penalty
+        return cfg.w_creep * r
 
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
@@ -250,6 +290,8 @@ class ContinuousRouteEnv(gym.Wrapper):
         reward -= cfg.w_accel * (accel_cmd / 3.0) ** 2 + cfg.w_jerk * (jerk / 6.0) ** 2
         if cfg.w_risk > 0 and math.isfinite(path_ttc):
             reward -= cfg.w_risk * max(0.0, 1.0 - path_ttc / cfg.risk_ttc)
+        creep_r = self._creep_reward(float(ego.speed), extra, path_ttc) if cfg.w_creep > 0 else 0.0
+        reward += creep_r
         if arrived and not crashed:
             reward += cfg.arrive_reward
         if crashed:
@@ -259,6 +301,7 @@ class ContinuousRouteEnv(gym.Wrapper):
 
         st = self.stats
         st["progress"] += progress
+        st["creep_reward"] += creep_r
         st["accel_sq"] += accel_cmd**2
         st["jerk_sq"] += jerk**2
         in_zone = extra["dist_center"] <= 22.0 and not extra["exit_lane"]
@@ -281,7 +324,7 @@ class ContinuousRouteEnv(gym.Wrapper):
             rms_accel=math.sqrt(st["accel_sq"] / n), rms_jerk=math.sqrt(st["jerk_sq"] / n),
             creep_zone_mean_speed=st["zone_speed"] / max(st["zone_steps"], 1), ego_stopped_time_s=st["stop_steps"] / cfg.policy_frequency,
             min_path_ttc=st["min_path_ttc"], min_center_ttc=st["min_center_ttc"], social_crashes=st["social_crashes"],
-            traffic_delay_s=st["traffic_delay"], episode_time_s=float(u.time),
+            traffic_delay_s=st["traffic_delay"], episode_time_s=float(u.time), creep_reward=st["creep_reward"],
         )
         # The time limit is a true terminal: time remaining is part of the observation.
         return obs, float(reward), done, False, info
@@ -416,6 +459,9 @@ class ContinuousCreepingTeacher:
         ttc = min(extra["center_ttc"], extra["path_ttc"])
         if extra["exit_lane"] and d > 15.0:
             target = self.cfg.max_speed
+        elif self.cfg.teacher_mode == "stopgo":
+            # No creep band: inside the zone stop for any conflict under 3.5 s, otherwise go.
+            target = 0.0 if (d <= 22.0 and not extra["exit_lane"] and ttc < 3.5) else 8.5
         elif d > 36.0:
             target = 8.5
         elif d > 22.0:
@@ -462,7 +508,7 @@ def run_episode(env: ContinuousRouteEnv, seed: int, act_fn) -> dict:
         rms_accel=info["rms_accel"], rms_jerk=info["rms_jerk"], creep_zone_mean_speed=info["creep_zone_mean_speed"],
         ego_stopped_time_s=info["ego_stopped_time_s"], min_path_ttc=info["min_path_ttc"],
         min_center_ttc=info["min_center_ttc"], social_crashes=info["social_crashes"],
-        traffic_delay_s=info["traffic_delay_s"], progress_m=info["progress_m"],
+        traffic_delay_s=info["traffic_delay_s"], progress_m=info["progress_m"], creep_reward=info["creep_reward"],
     )
 
 
@@ -512,8 +558,28 @@ def config_dict(cfg: ContinuousRouteConfig) -> dict:
     return asdict(cfg)
 
 
+def parse_overrides(items) -> dict:
+    """``["w_creep=1", "teacher_mode=stopgo"]`` -> typed ContinuousRouteConfig overrides."""
+    defaults = asdict(ContinuousRouteConfig())
+    out = {}
+    for item in items or []:
+        key, value = item.split("=", 1)
+        if key not in defaults:
+            raise KeyError(f"unknown ContinuousRouteConfig field: {key}")
+        ref = defaults[key]
+        if isinstance(ref, bool):
+            out[key] = value.lower() in ("1", "true", "yes", "on")
+        elif isinstance(ref, int) and not isinstance(ref, bool):
+            out[key] = int(value)
+        elif isinstance(ref, float):
+            out[key] = float(value)
+        else:
+            out[key] = value
+    return out
+
+
 __all__ = [
     "ContinuousRouteConfig", "ContinuousRouteEnv", "ContinuousCreepingTeacher", "make_continuous_env",
-    "make_continuous_vec_env", "continuous_policy_kwargs", "evaluate", "summarize", "config_dict", "replace",
+    "make_continuous_vec_env", "continuous_policy_kwargs", "evaluate", "summarize", "config_dict", "parse_overrides", "replace",
     "TOKEN_FEATURES", "AUX_FEATURES", "Path",
 ]
