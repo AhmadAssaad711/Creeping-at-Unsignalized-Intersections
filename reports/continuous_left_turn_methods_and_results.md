@@ -1,0 +1,213 @@
+# Continuous-acceleration left turn with creeping: methodology and results (status 2026-11-18)
+
+Working record of the fully observed (MDP) stage, before the POMDP formulation. It fixes the
+methodology every later result must follow and lists every policy tested so far, with its
+provenance. Artifacts live outside the repository in `C:\Users\aha173\agv-artifacts\continuous\`
+(paths below are relative to it).
+
+Code: branch `left-turn-sim-fixes`, commits `3e8f57e`, `3d0ce86`, `d1f186c` (simulator fixes),
+`bfcf092` (continuous formulation), `dd0365e` (creeping reward, stop-or-go teacher), `a58baae`
+(BC/PPO runners with config overrides and critic warm-up).
+
+## 1. Research question
+
+Can an RL policy that controls longitudinal acceleration through an unsignalised intersection
+learn to *creep* (approach slowly and commit when a gap appears) and, by doing so, turn left in
+dense traffic more safely than (a) scripted and (b) discrete-action RL policies, without a
+hand-written safety shield? The present stage is fully observed; the POMDP stage (occlusion /
+perception limits) follows.
+
+## 2. Scenario and simulator
+
+| item | setting |
+|---|---|
+| Simulator | local HighwayEnv 1.11 (`simulation/highway-env`), route-intersection environment |
+| Manoeuvre | left turn (`o1`) |
+| Traffic (dense benchmark) | 12 initial vehicles, spawn probability 0.5, episode limit 22 s, `negotiating_traffic=False` |
+| Frequencies | simulation 15 Hz, policy 5 Hz |
+| Simulator fixes ("fixes8", all on for every policy) | `clear_crashed_vehicles`, `occupancy_yield`, `npc_no_reverse`, `regulation_frequency=5`, `regulation_horizon=4 s`, `crossing_brake`, `defensive_yield`, `yield_hold=0.6 s`, `regulation_time_step=0.1`, `yield_before_path`, `conflict_full_width` |
+
+The fixes remove simulator-caused crashes (NPCs reversing, NPCs ignoring an ego already in the
+intersection, crashed vehicles left on the road). With all fixes on, NPC-fault ego crashes were
+0 in the audit and NPC-NPC crashes fell from 88 to 9 per 100 episodes.
+
+**Outcome definitions.** Every episode ends in exactly one of: *success* (ego reaches the arrival
+point without collision), *collision* (any ego collision; under the project rule, "everything
+where the ego hits is the ego's fault", all are counted against the policy, including an NPC
+running into a stopped ego), *timeout* (22 s elapsed). Simulator or worker crashes are not
+counted as episodes (none occurred in the tests below).
+
+## 3. Policies and formulations
+
+### 3.1 Discrete baselines (earlier formulation, `route_attention.py`)
+
+Fixed, previously trained models, evaluated as benchmarked before (same fixes8 simulator):
+
+| name | what it is |
+|---|---|
+| discrete fast | scripted non-creeping driver (`RouteFastPolicy`) |
+| discrete creeping (orig) | PPO + attention, BC-initialised from a creeping teacher (`*_ppo_attention_bc_creeping_calibrated_v2`), trained on the native simulator |
+| discrete creeping (ft) | the same, fine-tuned 100k steps on the fixed simulator with the path conflict cue and rear observation |
+| discrete safety (ft) | PPO safety policy with its hand-written shield (footprint + braking prediction), fine-tuned 100k steps on the fixed simulator |
+
+These differ from the continuous policies in action space, observation and (for safety) a shield,
+so they are context baselines, not controlled comparisons.
+
+### 3.2 Continuous MDP (`src/creeping/route_continuous.py`)
+
+- **Action:** one value in [-1, 1] → longitudinal acceleration in [-6, 3] m/s²; steering follows
+  the route; speed limited to [0, 9] m/s, no reversing. No safety shield.
+- **Observation (fully observed within 60 m):** 15 vehicle tokens × 13 features (ego first, then
+  nearest by Euclidean distance including behind; relative position/velocity, heading, distance,
+  speed, acceleration, path-crossing flag and location, closing time) + 8 route features (ego speed,
+  ego acceleration, distance to intersection entry and to arrival, path-aware conflict time,
+  centre conflict time, time remaining, inside-intersection flag). No target speed is observed.
+- **Network:** attention feature extractor (128-d) → separate actor/critic MLPs [128, 64];
+  Gaussian policy.
+- **Base reward per step:** 0.1 × progress (m) − 0.1 − 0.05 (a/3)² − 0.02 (Δa/6)²;
+  terminal +20 arrival, −50 collision, −10 timeout. Progress and time cancel at 5 m/s.
+  The time limit is a true terminal (time remaining is observed).
+- **Creeping reward (`w_creep=1`), only within 22 m of the intersection centre and before the exit
+  lane:** +0.05 for speed in the band [0.8, 4.8] m/s; −0.10 × (v − 4.8) above it; −0.10 × (0.8 − v)
+  below it when no conflict; and, when the path time-to-collision is < 3.5 s, +0.05 if v ≤ 4.8,
+  otherwise −0.10. Effect: the in-zone break-even speed moves from 5 to 2.5 m/s.
+- **Optional risk term (ablation only):** −0.3 × max(0, 1 − path TTC / 3 s).
+
+### 3.3 Training pipeline
+
+1. **Teacher** (privileged, scripted; BC only). *Creeping teacher:* target speed by zone and
+   conflict time (8.5 m/s far; 3.8/6.4 at 22–36 m; 0/2.5/4.8 inside 22 m for TTC < 1.5 / < 3.5 /
+   otherwise), capped to stop behind a slower vehicle. *Stop-or-go teacher* (control): inside 22 m,
+   stop if TTC < 3.5 s, otherwise 8.5 m/s.
+2. **Behaviour cloning** (`runners/run_continuous_bc.py`): 300 teacher episodes (seeds
+   420000–420299), half with Ornstein–Uhlenbeck noise on the executed action (labels stay clean) so
+   the data cover recovery states; 40 epochs, actor MSE + critic fitted to discounted returns,
+   log-std fixed at −1. Creeping BC: 20,755 samples, validation action MSE 0.050. Stop-or-go BC:
+   19,216 samples, MSE 0.095.
+3. **Critic warm-up** (only when the PPO reward differs from the reward the BC critic was fitted
+   on): 15,360 steps of value-only training with the actor and shared features frozen; not counted
+   in the budget.
+4. **PPO** (`runners/run_continuous_ppo.py`, SB3): 6 envs × 512 steps, batch 512, 5 epochs,
+   γ 0.99, λ 0.95, clip 0.2, target KL 0.02, learning rate 1e-4 → 3e-5 linear (3e-4 from scratch),
+   entropy 0.001. Checkpoint + 20-episode validation every 50k steps.
+
+## 4. Evaluation protocol
+
+**Seed partitions (disjoint):**
+
+| use | seeds |
+|---|---|
+| PPO training environments | 400000 + 1000 × training seed (+ env index) |
+| validation during training | 410000–410019 (20 episodes per checkpoint) |
+| re-validation | 410020–410119 (100 episodes) |
+| BC data collection | 420000–420299 |
+| **test** | 201000–201049 (old benchmark set) + 430000–430199 (fresh) = 250 episodes |
+
+**Model selection (no test data involved):** the 3 best checkpoints of a run by 20-episode
+validation (success, then fewer collisions, then earlier) are re-validated on 100 episodes; the
+best (success, then collisions) is the run's model and is tested once on the 250 test episodes.
+Teacher, BC and discrete baselines have no selection step.
+
+**Metrics** (per episode, averaged over the 250 test episodes): success / collision / timeout
+rates with Wilson 95% intervals; time to arrive (successful episodes only); mean speed in the
+creeping zone (≤ 22 m from centre, before the exit lane); stopped time (speed ≤ 0.5 m/s);
+RMS jerk; delay imposed on other traffic (Σ over NPCs of max(0, 8 − v)/8 per second); minimum
+path TTC; social (NPC-NPC) crashes. Delay and creeping metrics are always reported next to safety:
+a short crashed episode has a low delay.
+
+The old (201000–) and fresh (430000–) test subsets give consistent results for every continuous
+policy (e.g. PPO seed 2: 90.0/4.0 vs 92.5/2.5 success/collision %), so there is no sign of
+over-fitting to the old benchmark seeds.
+
+## 5. Results: every policy tested (250 test episodes each)
+
+| # | policy | start | reward | budget | checkpoint | success % | collision % (95% CI) | timeout % | time to arrive s | zone speed m/s | stopped s | jerk | NPC delay s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| D1 | discrete fast (scripted) | – | – | – | – | 76.4 | 23.6 (19–29) | 0.0 | 8.9 | 8.99 | 0.00 | – | – |
+| D2 | discrete creeping (orig) | BC | discrete | – | – | 83.2 | 16.8 (13–22) | 0.0 | 16.9 | 4.01 | 0.00 | – | – |
+| D3 | discrete creeping (ft) | D2 | discrete | +100k | – | 72.4 | 27.6 (22–33) | 0.0 | 9.9 | 7.76 | 0.00 | – | – |
+| D4 | discrete safety (ft) + shield | – | discrete | +100k | – | 65.6 | 4.8 (3–8) | 29.6 | 17.7 | 3.13 | 2.86 | – | – |
+| T1 | continuous creeping teacher | – | – | – | – | 78.4 | 15.6 (12–21) | 6.0 | 14.5 | 3.83 | 0.81 | 1.72 | 40.2 |
+| B1 | continuous BC (creeping teacher) | – | – | – | – | 81.6 | 14.0 (10–19) | 4.4 | 14.5 | 3.96 | 0.53 | 0.49 | 39.6 |
+| P0 | PPO, seed 0 | B1 | base | 500k | 250k | 86.4 | 2.4 (1–5) | 11.2 | 14.0 | 3.89 | 1.51 | 0.61 | 45.6 |
+| P1 | PPO, seed 1 | B1 | base | 500k | final | 88.0 | 5.2 (3–9) | 6.8 | 11.8 | 5.04 | 1.06 | 0.66 | 31.5 |
+| P2 | PPO, seed 2 | B1 | base | 500k | 450k | 92.0 | 2.8 (1–6) | 5.2 | 11.2 | 5.46 | 0.92 | 0.79 | 29.1 |
+| R0 | PPO + risk term, seed 0 | B1 | base + risk 0.3 | 500k | 450k | 88.8 | 2.8 (1–6) | 8.4 | 14.6 | 3.70 | 0.92 | 0.61 | 44.5 |
+| N0 | PPO, no acceleration in obs, seed 0 | B1* | base | 500k | 500k | 92.8 | 0.8 (0–3) | 6.4 | 13.1 | 4.27 | 0.96 | 0.60 | 37.3 |
+| C1-0 | **PPO + creeping reward, seed 0** | B1 | base + creep | 300k + warm-up | 250k | 87.2 | 6.0 (4–10) | 6.8 | 13.5 | 3.90 | 0.95 | 0.63 | 40.2 |
+| C1-1 | **PPO + creeping reward, seed 1** | B1 | base + creep | 300k + warm-up | final | 91.2 | 2.8 (1–6) | 6.0 | 15.0 | 3.55 | 0.80 | 0.62 | 44.8 |
+| C3-0 | PPO + creeping reward, stop-or-go start, seed 0 | stop-or-go BC | base + creep | 300k + warm-up | 250k | 86.8 | 6.0 (4–10) | 7.2 | 11.7 | 4.97 | 1.12 | 0.99 | 33.8 |
+
+\* N0 starts from the same BC weights (trained with acceleration observed); the ego and vehicle
+acceleration features are set to 0 during PPO and at test.
+
+**Per-arm means over seeds (the unit of comparison):**
+
+| arm | seeds | success % | collision % | timeout % | time to arrive s | zone speed m/s | stopped s | jerk |
+|---|---|---|---|---|---|---|---|---|
+| PPO, base reward (P) | 3 | 88.8 (86.4–92.0) | 3.5 (2.4–5.2) | 7.7 | 12.3 | 4.80 | 1.16 | 0.69 |
+| PPO, creeping reward (C1) | 2 | 89.2 (87.2–91.2) | 4.4 (2.8–6.0) | 6.4 | 14.3 | 3.73 | 0.88 | 0.63 |
+
+Validation and re-validation tables: `final/reval/`, `ablations/<run>/selection/`; test episode
+CSVs: `final/test/`, `ablations/<run>/selection/`.
+
+## 6. Ablations (queue `ablations/launch2.sh`, 2 seeds each)
+
+| id | start | reward | warm-up | budget | status (2026-11-18 evening) |
+|---|---|---|---|---|---|
+| C1 | creeping BC | base + creep | yes | 300k | done, tested |
+| C3 | stop-or-go BC | base + creep | yes | 300k | seed 0 tested; seed 1 training |
+| C5 | scratch | base + creep | – | 500k | training |
+| C1_noWarm | creeping BC | base + creep | no | 300k | queued |
+| C3_noWarm | stop-or-go BC | base + creep | no | 300k | queued |
+| C2 | stop-or-go BC | base | – | 300k | queued |
+| C4 | scratch | base | – | 500k | queued |
+| C6 | creeping BC | creep without the TTC conflict term | yes | 300k | queued |
+| A1–A4 | creeping BC | creep minus progress / time / comfort; terminal-only | yes | 300k | queued |
+| B1–B2 | creeping BC | creep with collision penalty 25 / 100 | yes | 300k | queued |
+
+Together with P (creeping BC, base reward) these give a 2 × 3 design over start (creeping BC /
+stop-or-go BC / scratch) × reward (base / creep), plus single-factor reward ablations.
+
+## 7. What the evidence supports so far
+
+1. **Continuous PPO beats every discrete baseline and the teacher on safety at comparable or better
+   success.** Every continuous PPO policy has 0.8–6.0% collisions against 14–28% for BC, teacher
+   and the unshielded discrete policies; the shielded discrete policy reaches 4.8% only by timing
+   out 29.6% of the time.
+2. **PPO fine-tuning roughly halves to quarters BC's collisions** (14.0% → 2.4–6.0%).
+3. **The creeping reward changes behaviour, not safety, in the fully observed setting.** C1 and P
+   are within seed noise on success and collisions; C1 drives the creeping zone slower
+   (3.7 vs 4.8 m/s), stops less (0.88 vs 1.16 s) and arrives about 2 s later.
+4. **The creeping start, not the creeping reward, produces creeping.** From the stop-or-go start
+   the creeping reward still yields a fast (5.0 m/s), jerky (0.99) policy (C3-0); full support
+   needs C3 seed 1 and C2.
+5. **Collisions concentrate 2–9 m past the intersection entry at low speed for every policy**,
+   often with the ego stopped in the crossing lane.
+
+## 8. Threats to validity and what must be fixed before the paper
+
+| issue | consequence | fix |
+|---|---|---|
+| Few seeds (P: 3, C1: 2, other arms 1–2) | arm differences of a few points are within seed variance | ≥ 3 training seeds per arm for every claim; report per-arm mean and range (or bootstrap over seeds), not the best seed |
+| Unequal budgets (P: 500k; C1/C3: 300k + 15k warm-up) | P vs C1 is not budget-matched | rerun C1 to 500k or compare P at its ≤ 300k checkpoints |
+| Selection on 20-episode validation | noisy ranking; best-of-3 adds optimism | keep the protocol fixed and also report each run's final checkpoint |
+| Single-axis risk / no-acceleration ablations (1 seed) | N0's 0.8% collisions may be seed luck | add seeds before claiming |
+| Wilson intervals pool episodes only | they ignore training-seed variance | use them for per-policy tables only; compare arms over seeds |
+| Discrete baselines differ in action, observation and shield | not a controlled comparison | present as context baselines |
+| Collision definition counts NPC-into-stopped-ego | policy-attributed by project rule | state the rule; also report the in-box stop pattern |
+| Creeping reward's TTC bonus also pays for being slow or stopped inside the intersection | may reward the dominant collision state | kept by decision; C6 (no TTC term) measures its effect; re-check under occlusion |
+| Fully observed state | creeping has no information value here | the POMDP stage is where creeping should pay off; keep this protocol so results are comparable |
+
+## 9. Reproduction
+
+```bash
+# BC (creeping teacher; add --cfg teacher_mode=stopgo for the control)
+python research/creeping/runners/run_continuous_bc.py --out <dir> --workers 14
+# PPO with the creeping reward from the creeping BC
+python research/creeping/runners/run_continuous_ppo.py --init <bc>/bc_policy.zip --out <dir> --seed 0 \
+  --timesteps 300000 --n-envs 6 --n-steps 512 --eval-every 50000 --eval-episodes 20 \
+  --cfg w_creep=1 --critic-warmup-steps 15360
+# selection (100-episode re-validation of the top 3) and 250-episode test
+python <artifacts>/ablations/select_and_test.py <run_dir_name>
+```
