@@ -139,7 +139,43 @@ python research/creeping/runners/run_pomdp_eval.py --name C --out <dir>/eval --m
 python -m pytest research/creeping/tests/test_pomdp_occlusion.py -q
 ```
 
-## 8. Assumptions and open points
+## 8. Pilot results: frozen-policy controls A, B, C
+
+Outputs: `agv-artifacts/pomdp/eval/` (`run_ABC.sh`, `reproduce_A.py`; per-episode CSVs, summaries,
+calibration tables, traces for seeds 470000-470009).
+
+Reproduction: A on the 250 MDP test seeds gives 91.2 / 2.8 / 6.0% (success / collision / timeout),
+identical to the recorded selection result.
+
+Pilot seeds 470000-470199 (200 episodes, same seeds for every run; Wilson 95% intervals):
+
+| run | success % | collision % | timeout % | time to arrive (s) | commitment rate | median commit time (s) | speed at commitment (m/s) | visible o1 at commitment (m) |
+|---|---|---|---|---|---|---|---|---|
+| A MDP observation | 91.5 [86.8, 94.6] | 1.0 [0.3, 3.6] | 7.5 [4.6, 12.0] | 14.83 | 0.970 | 8.6 | 3.22 | (no occlusion) |
+| B clear view, deployable features | 90.0 [85.1, 93.4] | 2.5 [1.1, 5.7] | 7.5 [4.6, 12.0] | 15.35 | 0.965 | 8.8 | 3.13 | 48.0 |
+| C occluded, deployable features | 87.5 [82.2, 91.4] | 3.5 [1.7, 7.0] | 9.0 [5.8, 13.8] | 14.92 | 0.960 | 8.4 | 3.20 | 47.0 |
+
+- Paired A vs C (same seeds): 6 episodes collide only in C, 1 only in A (exact McNemar p = 0.125).
+  All intervals overlap; the pilot cannot separate A, B and C.
+- Collision partners (lane at the crash; `ir1` = inside the junction coming from o1): A: ir1 1, ir2 1;
+  B: ir1 2, ir3 2, ir2 1; C: **ir1 5**, ir3 1, ir2 1. The corner makes o1 the dominant partner in C.
+- **Every o1 partner in C was detected at commitment** (6 of 6 with a commitment step; the seventh
+  collision timed out at the end of the episode without commitment). The frozen policy keeps creeping until o1 is
+  revealed: in the 10 traced episodes the full 48 m becomes visible at route position s = 102.0 m
+  (2.5 m before the CZ), 0.4-1.0 s before commitment (once 0.2 s after). Its remaining collisions are
+  failures to react to a vehicle it can see, not decisions taken blind.
+- Belief quality (grid, prior fitted on training seeds), occluded cells in C (in range, partly or
+  fully hidden; 58,000 cell-steps): Brier 0.0746 against 0.0833 for the constant base rate
+  (skill 0.10). Calibrated: predictions in [0, 0.1) average 0.073 vs observed 0.074, in [0.1, 0.2)
+  0.110 vs 0.104. Visible cells: Brier 6e-5 (detection is exact). Out-of-range cells: 0.114 vs
+  0.120.
+
+Implication for D vs E: with this geometry and sensor, the information the belief summarises is
+mostly available by commitment for a policy that creeps. The belief can still change *when* and *how
+fast* the ego creeps and commits (efficiency, timeouts). It is less likely to change collisions,
+unless fine-tuning without the belief learns to commit earlier.
+
+## 9. Assumptions and open points
 
 - Range is measured from the ego centre (MDP convention) while line of sight starts at the front
   bumper; a sensor-centred range would change B's candidate set slightly.
