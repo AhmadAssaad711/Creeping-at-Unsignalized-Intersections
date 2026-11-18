@@ -70,7 +70,10 @@ so they are context baselines, not controlled comparisons.
 - **Creeping reward (`w_creep=1`), only within 22 m of the intersection centre and before the exit
   lane:** +0.05 for speed in the band [0.8, 4.8] m/s; −0.10 × (v − 4.8) above it; −0.10 × (0.8 − v)
   below it when no conflict; and, when the path time-to-collision is < 3.5 s, +0.05 if v ≤ 4.8,
-  otherwise −0.10. Effect: the in-zone break-even speed moves from 5 to 2.5 m/s.
+  otherwise −0.10. Effect: the in-zone break-even speed moves from 5 to 2.5 m/s. The *path TTC*
+  is the time to reach the first vehicle whose footprint is on the ego route ahead (40 m), and is
+  finite only when that vehicle is slower than the ego + 1 m/s; fast crossing traffic does not
+  trigger the conflict term (definitions in `formulation_mdp_and_pomdp_plan.md`).
 - **Optional risk term (ablation only):** −0.3 × max(0, 1 − path TTC / 3 s).
 
 ### 3.3 Training pipeline
@@ -196,7 +199,7 @@ stop-or-go BC / scratch) × reward (base / creep), plus single-factor reward abl
 | Wilson intervals pool episodes only | they ignore training-seed variance | use them for per-policy tables only; compare arms over seeds |
 | Discrete baselines differ in action, observation and shield | not a controlled comparison | present as context baselines |
 | Collision definition counts NPC-into-stopped-ego | policy-attributed by project rule | state the rule; also report the in-box stop pattern |
-| Creeping reward's TTC bonus also pays for being slow or stopped inside the intersection | may reward the dominant collision state | kept by decision; C6 (no TTC term) measures its effect; re-check under occlusion |
+| In-box stops dominate collisions | the creeping reward's conflict term is *not* the cause: it uses the path TTC, which fast crossing traffic does not trigger, and a stopped ego with no slow vehicle ahead pays the needless-stop penalty | C6 (no conflict term) still measures the term's effect; analyse why the policy stops in the box (yielding on centre TTC) |
 | Fully observed state | creeping has no information value here | the POMDP stage is where creeping should pay off; keep this protocol so results are comparable |
 
 ## 9. Reproduction
