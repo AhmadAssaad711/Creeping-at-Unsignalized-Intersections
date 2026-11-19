@@ -41,6 +41,9 @@ d in [0, 60] m. Pure geometry from the ego pose; identical for every policy that
 
 Belief (``belief="grid" | "single"``): see :class:`ApproachBelief`. ``belief_in_obs=True`` appends
 the flattened grid (cells x speed bins) after the visibility features.
+``belief_summary_in_obs=True`` appends 3 compact summaries of the same belief after that
+(:func:`belief_summary`): commit risk, P(a car in a hidden cell with d < 40 m) and P(a car in a
+hidden cell with 40 <= d < 80 m). Hidden = visible fraction < 1 (includes out of sensor range).
 """
 from __future__ import annotations
 
@@ -60,6 +63,8 @@ N_SPEED = len(SPEED_CENTRES)
 SUBSAMPLES = 5                    # visibility samples per cell (cell centres of 1 m sub-cells)
 VIS_FEATURES = 2
 BELIEF_SIZE = N_CELLS * N_SPEED
+BELIEF_SUMMARY_SIZE = 3
+SUMMARY_NEAR_M, SUMMARY_FAR_M = 40.0, 80.0
 DT = 0.2
 APPROACH_Y = 2.0                  # o1 lane centre line
 
@@ -98,19 +103,53 @@ def sensor_point(ego) -> np.ndarray:
 
 
 class Visibility:
-    """Range + line-of-sight test shared by the observation builder and the belief."""
+    """Range + line-of-sight test shared by the observation builder and the belief.
 
-    def __init__(self, ego, perception_distance: float, rect):
+    rect: None, one axis-aligned (x0, x1, y0, y1) or a list of them (static occluders).
+    occluders: optional list of (key, centre, heading, length, width) oriented boxes (variant C: other
+    vehicles); ``visible(point, exclude=key)`` ignores the box of the vehicle being tested."""
+
+    def __init__(self, ego, perception_distance: float, rect, occluders=()):
         self.centre = np.asarray(ego.position, dtype=float)
         self.sensor = sensor_point(ego)
         self.range = float(perception_distance)
+        self.rects = [] if rect is None else ([rect] if isinstance(rect[0], (int, float)) else list(rect))
         self.rect = rect
+        self.occluders = list(occluders)
 
-    def visible(self, point) -> bool:
+    def visible(self, point, exclude=None) -> bool:
         point = np.asarray(point, dtype=float)
         if np.linalg.norm(point - self.centre) > self.range:
             return False
-        return self.rect is None or not segment_blocked(self.sensor, point, self.rect)
+        if any(segment_blocked(self.sensor, point, r) for r in self.rects):
+            return False
+        for key, centre, heading, length, width in self.occluders:
+            if key == exclude:
+                continue
+            c, s_ = math.cos(heading), math.sin(heading)
+            rot = np.array([[c, s_], [-s_, c]])
+            a, b = rot @ (self.sensor - centre), rot @ (point - centre)
+            if segment_blocked(a, b, (-length / 2, length / 2, -width / 2, width / 2)):
+                return False
+        return True
+
+
+VAN_LENGTH, VAN_WIDTH = 8.0, 2.4
+VAN_Y = (LANE_W + 0.3, LANE_W + 0.3 + VAN_WIDTH)      # on o1's near shoulder, between the lane and the building
+
+
+def static_occluders(cfg):
+    """Corner building (if occlusion) plus the variant-B parked van (if parked_van_d)."""
+    rects = [building_rect(cfg.occluder_setback)] if cfg.occlusion else []
+    d = getattr(cfg, "parked_van_d", None)
+    if d is not None:
+        rects.append((-float(d) - VAN_LENGTH / 2, -float(d) + VAN_LENGTH / 2, *VAN_Y))
+    return rects or None
+
+
+def vehicle_occluders(road, ego):
+    return [(id(v), np.asarray(v.position, dtype=float), float(v.heading), float(v.LENGTH), float(v.WIDTH))
+            for v in road.vehicles if v is not ego]
 
 
 def footprint(position, heading, length, width):
@@ -479,10 +518,13 @@ class PomdpState:
         self.belief = ApproachBelief(model, cfg.belief) if (cfg.belief != "none" and model is not None) else None
         self.reset()
 
-    def reset(self):
+    def reset(self, seed=None):
         self.prev_speed: dict[int, float] = {}
         self.cz: ConflictZone | None = None
         self.last: dict = {}
+        self.density_level = None
+        # variant D detection draws: own stream, so the simulator's RNG and traffic are unchanged
+        self.rng = np.random.default_rng([int(seed or 0), 4711])
         if self.belief is not None:
             self.belief.reset()
 
@@ -498,8 +540,8 @@ def deployable_observation(wrapper, st: PomdpState):
     net = road.network
     if st.cz is None:
         st.cz = compute_conflict_zone(wrapper.env)
-    rect = building_rect(cfg.occluder_setback) if cfg.occlusion else None
-    vis = Visibility(ego, sensor_range(cfg), rect)
+    occ = vehicle_occluders(road, ego) if getattr(cfg, "vehicle_occlusion", False) else ()
+    vis = Visibility(ego, sensor_range(cfg), static_occluders(cfg), occ)
 
     tokens = np.zeros((cfg.vehicles_count, TOKEN_FEATURES), dtype=np.float32)
     c, s = math.cos(ego.heading), math.sin(ego.heading)
@@ -513,7 +555,9 @@ def deployable_observation(wrapper, st: PomdpState):
         ego_ds, ego_path, ego_head = np.zeros(1), ego_pos[None, :], np.array([ego.heading])
     tokens[0] = [1.0, 0.0, 0.0, ego.speed / 10.0, 0.0, 1.0, 0.0, 0.0, ego.speed / 10.0, ego_acc / 6.0, 0.0, 0.0, 1.0]
 
-    detected = [v for v in road.vehicles if v is not ego and vis.visible(v.position)]
+    in_view = [v for v in road.vehicles if v is not ego and vis.visible(v.position, exclude=id(v))]
+    p_det = float(getattr(cfg, "p_detect", 1.0))
+    detected = in_view if p_det >= 1.0 else [v for v in in_view if st.rng.random() < p_det]
     dists = [float(np.linalg.norm(np.asarray(v.position) - ego_pos)) for v in detected]
     order = list(np.argsort(dists, kind="stable"))[: cfg.vehicles_count - 1]
     speeds = {}
@@ -572,16 +616,34 @@ def deployable_observation(wrapper, st: PomdpState):
         parts.append(vfeat)
     s_now = ego_route_s(wrapper.env)
     log = dict(vis_contiguous_m=float(vfeat[0] * 60.0), vis_fraction=float(vfeat[1]), cell_visible=frac,
-               detections=dets, detected_ids={id(v) for v in detected}, s_route=s_now,
+               detections=dets, detected_ids={id(v) for v in detected}, in_view_ids={id(v) for v in in_view}, s_route=s_now,
                committed=committed(s_now, float(ego.speed), st.cz), in_cz=bool(s_now >= st.cz.s_entry))
     if st.belief is not None:
         vec = st.belief.step(dets, frac)
         t_in, t_out = commit_now_window(s_now, float(ego.speed), st.cz, float(ego.LENGTH), cfg.accel_max, cfg.max_speed)
         log.update(belief=st.belief.p.copy(), commit_risk=st.belief.commit_risk(t_in, t_out, st.cz.width))
+        log.update(belief_summary=belief_summary(st.belief.p, frac, log["commit_risk"]))
         if cfg.belief_in_obs:
             parts.append(vec)
+        if getattr(cfg, "belief_summary_in_obs", False):
+            parts.append(log["belief_summary"])
     st.last = log
     return np.concatenate(parts).astype(np.float32)
+
+
+def belief_summary(p: np.ndarray, frac: np.ndarray, risk: float) -> np.ndarray:
+    """[commit risk, P(car in hidden cells d < 40 m), P(car in hidden cells 40 <= d < 80 m)], each in [0, 1].
+
+    p: (N_CELLS, N_SPEED) belief; frac: (N_CELLS,) visible fraction per cell. Cells taken independent."""
+    occ = np.clip(np.asarray(p).sum(axis=1), 0.0, 1.0)
+    d = (np.arange(N_CELLS) + 0.5) * CELL_M
+    hid = np.asarray(frac) < 1.0
+
+    def p_any(mask):
+        return float(1.0 - np.prod(1.0 - occ[mask])) if mask.any() else 0.0
+
+    return np.asarray([np.clip(risk, 0.0, 1.0), p_any(hid & (d < SUMMARY_NEAR_M)),
+                       p_any(hid & (d >= SUMMARY_NEAR_M) & (d < SUMMARY_FAR_M))], dtype=np.float32)
 
 
 def observation_size(cfg) -> int:
@@ -591,6 +653,7 @@ def observation_size(cfg) -> int:
     if cfg.obs_mode != "mdp":
         n += VIS_FEATURES if cfg.visibility_features else 0
         n += BELIEF_SIZE if (cfg.belief != "none" and cfg.belief_in_obs) else 0
+        n += BELIEF_SUMMARY_SIZE if (cfg.belief != "none" and getattr(cfg, "belief_summary_in_obs", False)) else 0
     return n
 
 

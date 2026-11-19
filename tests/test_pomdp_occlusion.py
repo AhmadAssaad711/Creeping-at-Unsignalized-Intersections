@@ -168,7 +168,8 @@ def test_rewards_and_trajectories_identical_across_observation_modes():
     rng = np.random.default_rng(1)
     actions = rng.uniform(-0.2, 0.6, size=(60, 1)).astype(np.float32)
     traces = []
-    for kw in (dict(), POMDP, dict(POMDP, sensor_range=35.0)):
+    for kw in (dict(), POMDP, dict(POMDP, sensor_range=35.0), dict(POMDP, belief_in_obs=False, belief_summary_in_obs=True),
+               dict(POMDP, vehicle_occlusion=True, p_detect=0.7, parked_van_d=25.0)):   # v2 B/C/D: observation only
         env = make_continuous_env(replace(ContinuousRouteConfig(), **kw))
         env.reset(seed=410005)
         rows = []
@@ -183,6 +184,18 @@ def test_rewards_and_trajectories_identical_across_observation_modes():
     for other in traces[1:]:
         assert traces[0].shape == other.shape
         assert np.array_equal(traces[0], other)
+
+
+def test_belief_summary_appended_and_consistent():
+    env, obs, _ = scene(belief_in_obs=False, belief_summary_in_obs=True)
+    assert obs.shape[0] == P.observation_size(env.cfg) == 203 + P.VIS_FEATURES + P.BELIEF_SUMMARY_SIZE
+    s0 = env._pomdp.last["belief_summary"].copy()
+    assert np.allclose(obs[-3:], s0) and np.isclose(s0[0], env._pomdp.last["commit_risk"])
+    assert 0.0 < s0[1] < 1.0                                       # prior: a car may be hidden near the CZ
+    _, both, _ = scene(belief_summary_in_obs=True)                # grid and summary together
+    assert both.shape[0] == 203 + P.VIS_FEATURES + P.BELIEF_SIZE + P.BELIEF_SUMMARY_SIZE
+    _run(env, 20, creep=True)                                     # creeping reveals an empty approach
+    assert env._pomdp.last["belief_summary"][1] < s0[1]
 
 
 def test_sensor_range_limits_detection_only():
@@ -236,3 +249,43 @@ def test_checkpoint_transfer_exact_and_new_weights_learn():
     assert float(head[:, 136:].abs().sum()) == 0.0
     model.learn(64)
     assert float(head[:, 136:].abs().sum()) > 0.0                 # the new input weights moved during PPO
+
+
+# ----------------------------------------------------------------------------- v2 information-structure variants
+
+class _Ego:
+    def __init__(self, x, y, heading=0.0):
+        self.position, self.heading, self.LENGTH = np.array([x, y], dtype=float), heading, 5.0
+
+
+def test_vehicle_box_blocks_line_of_sight_except_its_own():
+    ego = _Ego(-2.5, 0.0)                                         # sensor at the origin, looking along +x
+    box = ("car", np.array([10.0, 0.0]), 0.0, 5.0, 2.0)
+    vis = P.Visibility(ego, 60.0, None, [box])
+    assert not vis.visible((20.0, 0.0))                           # behind the box
+    assert vis.visible((20.0, 6.0))                               # line passes beside it
+    assert vis.visible((10.0, 0.0), exclude="car")                # a vehicle does not hide itself
+    vis2 = P.Visibility(ego, 60.0, [(5.0, 6.0, -1.0, 1.0), (30.0, 31.0, 5.0, 7.0)])   # list of static rects
+    assert not vis2.visible((20.0, 0.0)) and vis2.visible((20.0, 8.0)) and not vis2.visible((40.0, 8.0))
+
+
+def test_missed_detections_hide_in_view_cars_only_from_the_actor():
+    env, obs, _ = scene(ego_s=103.5, cars=[(20.0, 0.0)], occlusion=False, p_detect=0.0)
+    last = env._pomdp.last
+    assert last["in_view_ids"] and not last["detected_ids"] and obs[13] == 0.0
+    env1, obs1, _ = scene(ego_s=103.5, cars=[(20.0, 0.0)], occlusion=False, p_detect=1.0)
+    assert env1._pomdp.last["detected_ids"] and obs1[13] == 1.0
+
+
+def test_density_level_drawn_per_seed_and_applied():
+    cfg = replace(ContinuousRouteConfig(), **dict(POMDP, density_levels="3:0.1,20:0.9"))
+    env = make_continuous_env(cfg)
+    seen = {}
+    for seed in range(6):
+        env.reset(seed=seed)
+        k = env._pomdp.density_level
+        seen.setdefault(k, set()).add(env.unwrapped.config["initial_vehicle_count"])
+        env.reset(seed=seed)
+        assert env._pomdp.density_level == k                       # deterministic per seed
+    assert set(seen) == {0, 1} and seen[0] == {3} and seen[1] == {20}
+

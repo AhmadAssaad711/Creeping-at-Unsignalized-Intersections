@@ -84,6 +84,12 @@ class ContinuousRouteConfig:
     visibility_features: bool = False  # + 2 geometric visibility values of approach o1
     belief: str = "none"               # "none" | "grid" | "single": explicit belief over approach o1
     belief_in_obs: bool = False        # append the belief grid to the observation
+    belief_summary_in_obs: bool = False  # append 3 belief summaries (pomdp.belief_summary) instead of / besides the grid
+    # POMDP v2 information-structure variants (observation side only; all off = v1)
+    density_levels: str = ""           # A: "n0:p0,n1:p1,..." initial vehicles : spawn probability, one drawn per episode (seeded)
+    parked_van_d: float | None = None  # B: parked van on o1's near shoulder, centre this far upstream of x=0 [m]
+    vehicle_occlusion: bool = False    # C: every other vehicle's footprint blocks line of sight
+    p_detect: float = 1.0              # D: per-step detection probability of a visible vehicle (seeded, independent)
     approach_model: str = ""           # fitted motion model / priors (.npz); kinematic fallback if empty
     # Reward
     w_progress: float = 0.1
@@ -271,14 +277,27 @@ class ContinuousRouteEnv(gym.Wrapper):
         return cfg.w_creep * r
 
     def reset(self, **kwargs):
+        self._apply_density_level(kwargs.get("seed"))
         obs, info = self.env.reset(**kwargs)
         self._reset_stats()
         u = self.env.unwrapped
         self.prev_position = np.asarray(u.vehicle.position, dtype=float).copy()
         new_social_crashes(self.env, self.seen_social)
         if self._pomdp is not None:
-            self._pomdp.reset()
+            self._pomdp.reset(kwargs.get("seed"))
+            self._pomdp.density_level = self._density_level
         return self._observe()[0], info
+
+    def _apply_density_level(self, seed) -> None:
+        """Variant A: draw this episode's traffic level from a seed-derived stream (the simulator RNG is untouched)."""
+        self._density_level = None
+        if not self.cfg.density_levels:
+            return
+        levels = [tuple(float(x) for x in item.split(":")) for item in self.cfg.density_levels.split(",")]
+        k = int(np.random.default_rng([int(seed or 0), 20261119]).integers(len(levels)))
+        n, p = levels[k]
+        self.env.unwrapped.config.update(initial_vehicle_count=int(n), spawn_probability=float(p))
+        self._density_level = k
 
     def step(self, action):
         a = float(np.clip(np.asarray(action, dtype=np.float32).reshape(-1)[0], -1.0, 1.0))
