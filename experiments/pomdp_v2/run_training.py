@@ -1,0 +1,268 @@
+"""POMDP v2, step 3: train D / Dm / E under the variant that passed steps 1-2 (D_L1: p_detect 0.7, L1).
+
+Arms (all fine-tunes of C1 s1 final with the v1 study's budget and protocol, run_study.TRAIN; same
+reward, occlusion, sensor and detection noise; they differ only in what is appended to the observation):
+  D  : visibility features (memoryless, as in v1);
+  Dm : D + per-cell detections of the 4 previous steps (memory_frames=4, 84 values; raw history);
+  E  : D + 3 belief summaries from the Bayesian missed-detection filter (belief_filter="bayes"):
+       commit risk, P(undetected car d < 40 m), P(undetected car 40-80 m).
+Selection and test exactly as v1 (run_study.select_and_test: top 3 of the 20-episode validations ->
+100-episode re-validation 410020-410119 -> 250-episode test 201000-201049 + 430000-430199).
+
+PRE-REGISTERED SUCCESS CRITERIA (report section 3.3, fixed before training):
+  usage   : for each E seed, one-step dose-response of the action to P(undetected car d < 40 m), set to
+            0, 0.25, 0.5, 0.75, 1 on the states of the 3 s before commitment (usage seeds 490000-490049);
+            slope (action units per unit probability) < 0, 95 % episode-bootstrap CI below 0.
+  benefit : E vs D and E vs Dm on the paired test episodes, exact McNemar per seed and pooled over
+            seeds, on collisions (two-sided, alpha 0.05); time to arrive on jointly successful episodes.
+
+  python run_training.py train    [--seeds 0 1 2] [--arms D Dm E] [--jobs 3]
+  python run_training.py select   [--workers 3]
+  python run_training.py control  [--workers 3]   # frozen C1 s1 under the same observation (test seeds)
+  python run_training.py usage    [--workers 3]
+  python run_training.py summarize
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import math
+import multiprocessing as mp
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+V1 = HERE.parent / "pomdp_v1"
+sys.path.insert(0, str(V1))
+import run_study as RS  # noqa: E402
+
+RS.setup_env()
+DEFAULT_OUT = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
+VARIANT = dict(p_detect=0.7)
+ARMS = {
+    "D": dict(visibility_features=True),
+    "Dm": dict(visibility_features=True, memory_frames=4),
+    "E": dict(visibility_features=True, belief_filter="bayes", belief_summary_in_obs=True),
+}
+USAGE_SEEDS = list(range(490000, 490050))
+DOSES = (0.0, 0.25, 0.5, 0.75, 1.0)
+WINDOW_STEPS = 15                       # 3 s at 5 Hz, as in the probe
+
+
+def run_cfg(arm: str) -> dict:
+    return dict(RS.COMMON, approach_model=str(RS.PRIOR), **VARIANT, **ARMS[arm])
+
+
+def run_dir(out: Path, arm: str, seed: int) -> Path:
+    return out / "runs" / f"{arm}_seed{seed}"
+
+
+def train(out: Path, seeds, arms, jobs: int):
+    todo = []
+    for seed, arm in itertools.product(seeds, arms):          # seed-major: every arm of seed 0 first
+        d = run_dir(out, arm, seed)
+        if (d / "final.zip").exists():
+            print(f"skip {d.name} (final.zip exists)")
+            continue
+        cmd = [sys.executable, str(RS.CREEP / "runners" / "run_continuous_ppo.py"), "--init", str(RS.INIT), "--out", str(d),
+               "--seed", str(seed)] + [x for k, v in RS.TRAIN.items() for x in (f"--{k.replace('_', '-')}", str(v))] \
+            + RS.cfg_args(run_cfg(arm))
+        todo.append((d, cmd))
+    running = []
+    while todo or running:
+        while todo and len(running) < jobs:
+            d, cmd = todo.pop(0)
+            d.parent.mkdir(parents=True, exist_ok=True)
+            log = open(d.parent / f"{d.name}.log", "w")
+            running.append((d, subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=str(RS.CREEP / "runners")), log))
+            print(f"{time.strftime('%H:%M:%S')} start {d.name}", flush=True)
+        for item in list(running):
+            d, p, log = item
+            if p.poll() is not None:
+                log.close()
+                running.remove(item)
+                print(f"{time.strftime('%H:%M:%S')} {'done' if p.returncode == 0 else 'FAILED rc=%d' % p.returncode} {d.name}", flush=True)
+        time.sleep(10)
+
+
+def select(out: Path, seeds, arms, workers: int):
+    for seed, arm in itertools.product(seeds, arms):
+        d = run_dir(out, arm, seed)
+        if not (d / "final.zip").exists():
+            print(f"skip {d.name} (not trained)")
+            continue
+        RS.select_and_test(d, run_cfg(arm), workers)
+
+
+def control(out: Path, workers: int):
+    import run_pomdp_eval as E
+
+    c = out / "controls"
+    if (c / "C_frozen_summary.json").exists():
+        print("skip control")
+        return
+    _, s = E.run("C_frozen", c, RS.TEST_SEEDS, RS.INIT, run_cfg("D"), workers, RS.TRACE_SEEDS)
+    print(f"C_frozen: S {s['success_rate']:.3f} C {s['collided_rate']:.3f} T {s['timeout_rate']:.3f}", flush=True)
+
+
+# ----------------------------------------------------------------------------- usage (E only)
+
+def _usage_work(job):
+    seeds, ckpt, cfg_over = job
+    import numpy as np
+    from stable_baselines3 import PPO
+
+    from creeping.route_continuous import ContinuousRouteConfig, make_continuous_env, replace
+
+    cfg = replace(ContinuousRouteConfig(), **cfg_over)
+    env = make_continuous_env(cfg)
+    model = PPO.load(str(ckpt), device="cpu")
+    w = env
+    while not hasattr(w, "_pomdp"):
+        w = w.env
+    st = w._pomdp
+    rows = []
+    for seed in seeds:
+        obs, _ = env.reset(seed=int(seed))
+        done, step, hist = False, 0, []
+        commit = None
+        while not done:
+            if commit is None and (st.last.get("committed") or st.last.get("in_cz")):
+                commit = step
+            if commit is None:
+                batch = np.repeat(obs[None], len(DOSES), axis=0)
+                batch[:, -2] = DOSES                               # summary[1] = P(undetected car d < 40 m)
+                acts, _ = model.predict(batch, deterministic=True)
+                hist.append((step, float(obs[-2]), acts[:, 0].astype(float)))
+            a, _ = model.predict(obs, deterministic=True)
+            obs, _, done, _, info = env.step(a)
+            step += 1
+        k = commit if commit is not None else step
+        for s, p_now, acts in hist:
+            if s >= k - WINDOW_STEPS:
+                rows.append(dict(seed=int(seed), step=s, p_now=p_now, **{f"a_{x}": v for x, v in zip(DOSES, acts)}))
+    env.close()
+    return rows
+
+
+def usage(out: Path, seeds, workers: int):
+    import numpy as np
+    import pandas as pd
+
+    res = []
+    for seed in seeds:
+        d = run_dir(out, "E", seed)
+        sel = d / "selection" / "selected.json"
+        if not sel.exists():
+            print(f"skip E seed {seed} (not selected)")
+            continue
+        ckpt = json.loads(sel.read_text())["ckpt"]
+        f = out / "usage" / f"E_seed{seed}_dose.csv"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if not f.exists():
+            chunks = [USAGE_SEEDS[i::workers] for i in range(workers)]
+            with mp.get_context("spawn").Pool(workers) as pool:
+                parts = pool.map(_usage_work, [(c, ckpt, run_cfg("E")) for c in chunks])
+            pd.DataFrame([r for p in parts for r in p]).to_csv(f, index=False)
+        t = pd.read_csv(f)
+        A = t[[f"a_{x}" for x in DOSES]].to_numpy()
+        x = np.asarray(DOSES) - np.mean(DOSES)
+        slope = (A - A.mean(1, keepdims=True)) @ x / (x @ x)        # per state, action units per unit probability
+        eps = t.seed.to_numpy()
+        us = np.unique(eps)
+        idx = {s: np.nonzero(eps == s)[0] for s in us}
+        rng = np.random.default_rng(0)
+        boots = [slope[np.concatenate([idx[s] for s in rng.choice(us, len(us))])].mean() for _ in range(1000)]
+        lo, hi = np.quantile(boots, [0.025, 0.975])
+        res.append(dict(seed=seed, states=len(t), episodes=len(us), slope=slope.mean(), ci_lo=lo, ci_hi=hi,
+                        accel_per_unit=slope.mean() * 4.5, delta_a_0_to_1=float((A[:, -1] - A[:, 0]).mean()),
+                        p_now_mean=t.p_now.mean(), PASS=bool(hi < 0)))
+    r = pd.DataFrame(res)
+    r.to_csv(out / "usage" / "usage_summary.csv", index=False)
+    print(r.round(4).to_string(index=False))
+
+
+# ----------------------------------------------------------------------------- summarize
+
+def summarize(out: Path, seeds):
+    import pandas as pd
+
+    s_dir = out / "summary"
+    s_dir.mkdir(parents=True, exist_ok=True)
+    rows, eps = [], {}
+
+    def add(label, arm, seed, folder: Path, name: str):
+        f = folder / f"{name}_summary.json"
+        if not f.exists():
+            return
+        sj = json.loads(f.read_text())
+        ep = pd.read_csv(folder / f"{name}_episodes.csv").sort_values("seed").reset_index(drop=True)
+        eps[(arm, seed)] = ep
+        lo, hi = RS.wilson(int(ep.collided.sum()), len(ep))
+        rows.append(dict(run=label, arm=arm, seed=seed, episodes=len(ep), success=sj["success_rate"],
+                         collision=sj["collided_rate"], collision_ci=f"[{lo:.3f}, {hi:.3f}]", timeout=sj["timeout_rate"],
+                         time_to_arrive=sj["mean_time_to_arrive_s"], creep_zone_speed=sj["mean_creep_zone_mean_speed"],
+                         jerk=sj["mean_rms_jerk"], commit_t_median=float(ep.commit_t.median()),
+                         commit_vis_m=sj["mean_commit_vis_m"],
+                         partner_hidden_at_commit=sj["collisions_partner_hidden_at_commit"],
+                         partner_seen_at_commit=sj["collisions_partner_seen_at_commit"]))
+
+    add("C frozen C1 s1", "C", "-", out / "controls", "C_frozen")
+    for arm, seed in itertools.product(ARMS, seeds):
+        add(f"{arm} seed {seed}", arm, seed, run_dir(out, arm, seed) / "selection", "test")
+    per_run = pd.DataFrame(rows)
+    per_run.to_csv(s_dir / "per_run.csv", index=False)
+    tests = []
+    for ref in ("D", "Dm"):
+        pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
+        for seed in seeds:
+            if (ref, seed) not in eps or ("E", seed) not in eps:
+                continue
+            a, b = eps[(ref, seed)], eps[("E", seed)]
+            assert (a.seed.values == b.seed.values).all()
+            for col in pooled:
+                oa, ob, p = RS.mcnemar(a[col].astype(bool), b[col].astype(bool))
+                pooled[col][0] += oa
+                pooled[col][1] += ob
+                tests.append(dict(pair=f"{ref} vs E", seed=seed, outcome=col, only_ref=oa, only_E=ob, p_exact=round(p, 4)))
+            both = a.success.astype(bool) & b.success.astype(bool)
+            diff = (b.time_s - a.time_s)[both]
+            tests.append(dict(pair=f"{ref} vs E", seed=seed, outcome="time_E_minus_ref_s", only_ref=round(float(diff.mean()), 3),
+                              only_E=round(float(1.96 * diff.std() / math.sqrt(max(both.sum(), 1))), 3), p_exact=math.nan))
+        for col, (oa, ob) in pooled.items():
+            n, k = oa + ob, min(oa, ob)
+            p = 1.0 if n == 0 else min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
+            tests.append(dict(pair=f"{ref} vs E", seed="pooled", outcome=col, only_ref=oa, only_E=ob, p_exact=round(p, 4)))
+    pd.DataFrame(tests).to_csv(s_dir / "paired_vs_E.csv", index=False)
+    with pd.option_context("display.width", 250, "display.max_columns", 40):
+        print(per_run.drop(columns=["arm", "seed"]).to_string(index=False))
+        print(pd.DataFrame(tests).to_string(index=False))
+    print(f"written: {s_dir}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("step", choices=["train", "select", "control", "usage", "summarize"])
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
+    ap.add_argument("--arms", nargs="+", default=list(ARMS))
+    ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--workers", type=int, default=3)
+    args = ap.parse_args()
+    if args.step == "train":
+        train(args.out, args.seeds, args.arms, args.jobs)
+    elif args.step == "select":
+        select(args.out, args.seeds, args.arms, args.workers)
+    elif args.step == "control":
+        control(args.out, args.workers)
+    elif args.step == "usage":
+        usage(args.out, args.seeds, args.workers)
+    else:
+        summarize(args.out, args.seeds)
+
+
+if __name__ == "__main__":
+    main()

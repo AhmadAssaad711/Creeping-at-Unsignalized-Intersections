@@ -169,7 +169,8 @@ def test_rewards_and_trajectories_identical_across_observation_modes():
     actions = rng.uniform(-0.2, 0.6, size=(60, 1)).astype(np.float32)
     traces = []
     for kw in (dict(), POMDP, dict(POMDP, sensor_range=35.0), dict(POMDP, belief_in_obs=False, belief_summary_in_obs=True),
-               dict(POMDP, vehicle_occlusion=True, p_detect=0.7, parked_van_d=25.0)):   # v2 B/C/D: observation only
+               dict(POMDP, vehicle_occlusion=True, p_detect=0.7, parked_van_d=25.0),   # v2 B/C/D: observation only
+               dict(POMDP, p_detect=0.7, memory_frames=4, belief_filter="bayes", belief_summary_in_obs=True)):  # v2 Dm / E
         env = make_continuous_env(replace(ContinuousRouteConfig(), **kw))
         env.reset(seed=410005)
         rows = []
@@ -310,3 +311,18 @@ def test_bayes_filter_missed_detection_update():
     env, _, _ = scene(belief_filter="bayes", p_detect=0.7, belief_p_detect=0.5)
     assert env._pomdp.belief.p_detect == 0.5
     assert scene()[0]._pomdp.belief.filter == "v1"                # default unchanged
+
+
+def test_memory_frames_hold_previous_detections():
+    env, obs, _ = scene(ego_s=103.5, cars=[(22.0, 0.0)], occlusion=False, belief_in_obs=False, memory_frames=4)
+    k = 4 * P.N_CELLS
+    assert obs.shape[0] == P.observation_size(env.cfg) == 203 + P.VIS_FEATURES + k
+    assert not obs[-k:].any()                                     # nothing before the first step
+    obs, *_ = env.step(np.array([-1.0], dtype=np.float32))
+    mem = obs[-k:].reshape(4, P.N_CELLS)
+    c = P.cell_of(22.0)
+    assert 0.5 <= mem[0, c] < 0.6 and np.count_nonzero(mem[0]) == 1 and not mem[1:].any()  # t-1: slow car at 22 m
+    prev = mem[0].copy()
+    obs, *_ = env.step(np.array([-1.0], dtype=np.float32))
+    mem = obs[-k:].reshape(4, P.N_CELLS)
+    assert np.array_equal(mem[1], prev) and mem[0, c] >= 0.5 and not mem[2:].any()       # shifted by one frame

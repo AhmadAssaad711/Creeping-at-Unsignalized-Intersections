@@ -46,6 +46,10 @@ the flattened grid (cells x speed bins) after the visibility features.
 hidden cell with 40 <= d < 80 m). Hidden = visible fraction < 1 (includes out of sensor range).
 With ``belief_filter="bayes"`` (v2, variant D) the update models missed detections and the two
 summaries are over cells *without a detection* instead (an undetected car may sit in view).
+
+Memory baseline (``memory_frames=K``, v2 arm Dm): appends, last of all, the per-cell detections of
+the K previous steps (most recent first, K x 21 values): 0 = no detection in the cell, else
+0.5 + 0.5 min(v, 10)/10 for the detected speed v. Raw observation history, no motion model or prior.
 """
 from __future__ import annotations
 
@@ -546,6 +550,8 @@ class PomdpState:
         self.density_level = None
         # variant D detection draws: own stream, so the simulator's RNG and traffic are unchanged
         self.rng = np.random.default_rng([int(seed or 0), 4711])
+        k = int(getattr(self.cfg, "memory_frames", 0))
+        self.memory = [np.zeros(N_CELLS, dtype=np.float32) for _ in range(k)]
         if self.belief is not None:
             self.belief.reset()
 
@@ -649,6 +655,13 @@ def deployable_observation(wrapper, st: PomdpState):
             parts.append(vec)
         if getattr(cfg, "belief_summary_in_obs", False):
             parts.append(log["belief_summary"])
+    if st.memory:
+        parts.extend(st.memory)                               # previous steps, most recent first
+        now = np.zeros(N_CELLS, dtype=np.float32)
+        for d, v in dets:
+            now[cell_of(d)] = 0.5 + 0.5 * min(max(v, 0.0), 10.0) / 10.0
+        st.memory = [now] + st.memory[:-1]
+        log.update(memory=np.stack(st.memory))
     st.last = log
     return np.concatenate(parts).astype(np.float32)
 
@@ -682,6 +695,7 @@ def observation_size(cfg) -> int:
         n += VIS_FEATURES if cfg.visibility_features else 0
         n += BELIEF_SIZE if (cfg.belief != "none" and cfg.belief_in_obs) else 0
         n += BELIEF_SUMMARY_SIZE if (cfg.belief != "none" and getattr(cfg, "belief_summary_in_obs", False)) else 0
+        n += N_CELLS * int(getattr(cfg, "memory_frames", 0))
     return n
 
 
