@@ -1,0 +1,254 @@
+{
+  "out": "C:\\Users\\aha173\\agv-artifacts\\continuous\\bc",
+  "episodes": 300,
+  "seed_start": 420000,
+  "noisy_fraction": 0.5,
+  "noise_sigma": 0.15,
+  "workers": 10,
+  "gamma": 0.99,
+  "epochs": 40,
+  "batch_size": 512,
+  "lr": 0.0003,
+  "log_std": -1.0,
+  "value_weight": 0.5,
+  "train_seed": 0,
+  "samples": 20755,
+  "history": [
+    {
+      "epoch": 0,
+      "val_action_mse": 0.1418900340795517,
+      "val_value_mse": 246.21734619140625
+    },
+    {
+      "epoch": 1,
+      "val_action_mse": 0.10426197946071625,
+      "val_value_mse": 238.39285278320312
+    },
+    {
+      "epoch": 2,
+      "val_action_mse": 0.09258158504962921,
+      "val_value_mse": 219.614013671875
+    },
+    {
+      "epoch": 3,
+      "val_action_mse": 0.08471763134002686,
+      "val_value_mse": 206.75543212890625
+    },
+    {
+      "epoch": 4,
+      "val_action_mse": 0.07848364859819412,
+      "val_value_mse": 196.48895263671875
+    },
+    {
+      "epoch": 5,
+      "val_action_mse": 0.07452581077814102,
+      "val_value_mse": 188.20468139648438
+    },
+    {
+      "epoch": 6,
+      "val_action_mse": 0.07106772810220718,
+      "val_value_mse": 180.63986206054688
+    },
+    {
+      "epoch": 7,
+      "val_action_mse": 0.0774255245923996,
+      "val_value_mse": 173.70913696289062
+    },
+    {
+      "epoch": 8,
+      "val_action_mse": 0.0680580660700798,
+      "val_value_mse": 167.73057556152344
+    },
+    {
+      "epoch": 9,
+      "val_action_mse": 0.07262597978115082,
+      "val_value_mse": 164.04759216308594
+    },
+    {
+      "epoch": 10,
+      "val_action_mse": 0.06584887951612473,
+      "val_value_mse": 161.42324829101562
+    },
+    {
+      "epoch": 11,
+      "val_action_mse": 0.06516503542661667,
+      "val_value_mse": 158.45350646972656
+    },
+    {
+      "epoch": 12,
+      "val_action_mse": 0.06493743509054184,
+      "val_value_mse": 153.75860595703125
+    },
+    {
+      "epoch": 13,
+      "val_action_mse": 0.06367174535989761,
+      "val_value_mse": 150.71701049804688
+    },
+    {
+      "epoch": 14,
+      "val_action_mse": 0.06249134615063667,
+      "val_value_mse": 150.8640899658203
+    },
+    {
+      "epoch": 15,
+      "val_action_mse": 0.06441345810890198,
+      "val_value_mse": 145.98971557617188
+    },
+    {
+      "epoch": 16,
+      "val_action_mse": 0.06116142496466637,
+      "val_value_mse": 144.56289672851562
+    },
+    {
+      "epoch": 17,
+      "val_action_mse": 0.0595318004488945,
+      "val_value_mse": 142.70875549316406
+    },
+    {
+      "epoch": 18,
+      "val_action_mse": 0.05848736688494682,
+      "val_value_mse": 141.84043884277344
+    },
+    {
+      "epoch": 19,
+      "val_action_mse": 0.06224161386489868,
+      "val_value_mse": 141.31813049316406
+    },
+    {
+      "epoch": 20,
+      "val_action_mse": 0.05800261348485947,
+      "val_value_mse": 137.94375610351562
+    },
+    {
+      "epoch": 21,
+      "val_action_mse": 0.05725206434726715,
+      "val_value_mse": 136.1756591796875
+    },
+    {
+      "epoch": 22,
+      "val_action_mse": 0.056248076260089874,
+      "val_value_mse": 134.3842315673828
+    },
+    {
+      "epoch": 23,
+      "val_action_mse": 0.0555000975728035,
+      "val_value_mse": 134.92530822753906
+    },
+    {
+      "epoch": 24,
+      "val_action_mse": 0.059088222682476044,
+      "val_value_mse": 132.48463439941406
+    },
+    {
+      "epoch": 25,
+      "val_action_mse": 0.056530918926000595,
+      "val_value_mse": 133.01846313476562
+    },
+    {
+      "epoch": 26,
+      "val_action_mse": 0.05384792014956474,
+      "val_value_mse": 130.1912384033203
+    },
+    {
+      "epoch": 27,
+      "val_action_mse": 0.05335357040166855,
+      "val_value_mse": 130.74713134765625
+    },
+    {
+      "epoch": 28,
+      "val_action_mse": 0.05448475480079651,
+      "val_value_mse": 126.38265228271484
+    },
+    {
+      "epoch": 29,
+      "val_action_mse": 0.05431409552693367,
+      "val_value_mse": 125.48943328857422
+    },
+    {
+      "epoch": 30,
+      "val_action_mse": 0.05201411992311478,
+      "val_value_mse": 124.07636260986328
+    },
+    {
+      "epoch": 31,
+      "val_action_mse": 0.052723776549100876,
+      "val_value_mse": 126.47470092773438
+    },
+    {
+      "epoch": 32,
+      "val_action_mse": 0.0544736310839653,
+      "val_value_mse": 122.46195220947266
+    },
+    {
+      "epoch": 33,
+      "val_action_mse": 0.05147756263613701,
+      "val_value_mse": 125.371337890625
+    },
+    {
+      "epoch": 34,
+      "val_action_mse": 0.05173046514391899,
+      "val_value_mse": 123.33604431152344
+    },
+    {
+      "epoch": 35,
+      "val_action_mse": 0.054822057485580444,
+      "val_value_mse": 122.76207733154297
+    },
+    {
+      "epoch": 36,
+      "val_action_mse": 0.05004817247390747,
+      "val_value_mse": 120.6924819946289
+    },
+    {
+      "epoch": 37,
+      "val_action_mse": 0.049769558012485504,
+      "val_value_mse": 120.76905059814453
+    },
+    {
+      "epoch": 38,
+      "val_action_mse": 0.05060311779379845,
+      "val_value_mse": 118.8764877319336
+    },
+    {
+      "epoch": 39,
+      "val_action_mse": 0.05030205100774765,
+      "val_value_mse": 117.52373504638672
+    }
+  ],
+  "wall_time_s": 517.9913680553436,
+  "config": {
+    "maneuver": "left",
+    "policy_frequency": 5,
+    "simulation_frequency": 15,
+    "duration": 22,
+    "initial_vehicle_count": 12,
+    "spawn_probability": 0.5,
+    "vehicles_count": 15,
+    "perception_distance": 60.0,
+    "accel_min": -6.0,
+    "accel_max": 3.0,
+    "max_speed": 9.0,
+    "clear_crashed_vehicles": true,
+    "occupancy_yield": true,
+    "npc_no_reverse": true,
+    "regulation_frequency": 5,
+    "regulation_horizon": 4.0,
+    "crossing_brake": true,
+    "defensive_yield": true,
+    "yield_hold": 0.6,
+    "regulation_time_step": 0.1,
+    "yield_before_path": true,
+    "conflict_full_width": true,
+    "observe_acceleration": true,
+    "path_length": 40.0,
+    "w_progress": 0.1,
+    "w_time": 0.1,
+    "w_accel": 0.05,
+    "w_jerk": 0.02,
+    "w_risk": 0.0,
+    "risk_ttc": 3.0,
+    "arrive_reward": 20.0,
+    "collision_penalty": 50.0,
+    "timeout_penalty": 10.0
+  }
+}
