@@ -17,8 +17,14 @@ PRE-REGISTERED (2026-11-19, before running): primary = collisions, bayes vs none
 paired episodes (two-sided, alpha 0.05). Secondary: hold4 / hold15 vs none and bayes vs hold4; success,
 timeouts and time to arrive reported for every arm.
 
+CONFIRMATORY (pre-registered 2026-11-19 after the pilot, before running): fresh seeds 500000-500599,
+arms none / bayes / full / D2_none / D2_hold4 / D2_bayes. Tests: (1) bayes vs none, (2) D2_hold4 vs D2_none,
+collisions, exact McNemar, Holm-corrected over the two, two-sided alpha 0.05.
+
   python zero_shot_tokens.py run [--arms none hold4 hold15 bayes full] [--workers 2] [--parallel 5]
-  python zero_shot_tokens.py summarize
+  python zero_shot_tokens.py run --seed-start 500000 --episodes 600 --out .../zero_shot_tokens_confirm
+      --arms none bayes full D2_none D2_hold4 D2_bayes
+  python zero_shot_tokens.py summarize [--out ...]
 """
 from __future__ import annotations
 
@@ -58,10 +64,11 @@ def _one(args):
     return name, f"S {s['success_rate']:.3f} C {s['collided_rate']:.3f} T {s['timeout_rate']:.3f}"
 
 
-def run(out: Path, arms, workers: int, parallel: int, episodes: int):
+def run(out: Path, arms, workers: int, parallel: int, episodes: int, seed_start: int):
     out.mkdir(parents=True, exist_ok=True)
+    seeds = list(range(seed_start, seed_start + episodes))
     with ThreadPoolExecutor(parallel) as ex:
-        for name, msg in ex.map(_one, [(a, out, workers, SEEDS[:episodes]) for a in arms]):
+        for name, msg in ex.map(_one, [(a, out, workers, seeds) for a in arms]):
             print(name, msg, flush=True)
 
 
@@ -115,9 +122,10 @@ def main():
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--parallel", type=int, default=5)
     ap.add_argument("--episodes", type=int, default=len(SEEDS))
+    ap.add_argument("--seed-start", type=int, default=SEEDS[0])
     args = ap.parse_args()
     if args.step == "run":
-        run(args.out, args.arms, args.workers, args.parallel, args.episodes)
+        run(args.out, args.arms, args.workers, args.parallel, args.episodes, args.seed_start)
     else:
         summarize(args.out)
 

@@ -9,7 +9,7 @@ v2 changes what the actor can observe, so that the observation history carries s
 information that the current observation lacks. Then it tests whether a belief helps.
 
 Code: `src/creeping/route_continuous.py` and `src/creeping/pomdp.py`, options off by default;
-`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (17 pass).
+`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (18 pass).
 
 ## 1. Method (fixed before any v2 result)
 
@@ -264,3 +264,57 @@ section 3.1.
     under D, on the same seeds.
   - The probe's history features (constant-speed extrapolation of every car ever tracked) gain less
     than under D, 0.17 vs 0.30. Within a 2 s dropout, the extrapolation error grows.
+
+**Zero-shot token results (pilot, 2026-11-19):** frozen C1 s1, seeds 470000–470199, 200 paired
+episodes per arm. Discordant pairs are given as (only first arm collides : only second arm collides).
+
+| arm | S / C / T % | time to arrive (s) | collisions with partner hidden at commit |
+|---|---|---|---|
+| none (D) | 86.5 / 7.5 / 6.0 | 14.30 | 6 |
+| hold4 | 84.0 / 5.5 / 10.5 | 15.04 | 1 |
+| hold15 | 84.0 / 5.0 / 11.0 | 15.03 | 1 |
+| bayes | 87.0 / 4.0 / 9.0 | 14.85 | 3 |
+| full (p_detect 1) | 87.5 / 3.5 / 9.0 | 14.92 | 0 |
+| D2_none | 87.5 / 10.0 / 2.5 | 14.22 | 12 |
+| D2_hold4 | 90.5 / 5.5 / 4.0 | 14.68 | 4 |
+| D2_hold15 | 84.0 / 6.0 / 10.0 | 15.26 | 4 |
+| D2_bayes | 86.5 / 7.5 / 6.0 | 14.50 | 7 |
+
+| comparison | collisions, discordant | p (exact) | other |
+|---|---|---|---|
+| **none vs bayes (primary)** | 9 : 2 | 0.065 | time +0.59 ± 0.12 s |
+| none vs full | 11 : 3 | 0.057 | time +0.70 ± 0.11 s |
+| bayes vs full | 4 : 3 | 1.00 | time +0.10 ± 0.07 s |
+| none vs hold4 | 8 : 4 | 0.39 | timeouts 6 : 15, p 0.078 |
+| D2_none vs D2_hold4 | 12 : 3 | 0.035 | timeouts 3 : 6 |
+| D2_none vs D2_bayes | 12 : 7 | 0.36 | |
+| D2_none vs D2_hold15 | 14 : 6 | 0.12 | timeouts 3 : 18, p 0.0015 |
+| D2_bayes vs full | 10 : 2 | 0.039 | |
+| D2_none vs full | 16 : 3 | 0.004 | timeouts 2 : 15, p 0.002 |
+
+- **The primary test fails at α = 0.05 (p = 0.065).** The direction favours bayes, 7.5 % → 4.0 %.
+- **The test was underpowered.** Even perfect detection is not significantly safer than none under D
+  at N = 200 (p = 0.057). The information loss from D costs this policy only about 4 points.
+- **Under D, bayes tokens reproduce perfect detection.** The match holds for collisions (4.0 vs 3.5 %,
+  4 : 3 discordant), timeouts (9.0 vs 9.0 %) and time (+0.10 s), with no training and no new weights.
+  The slower arrival is the same in `full`: the policy yields to cars it now sees. It is not added
+  caution.
+- **Under D2, the information loss is significant** (none vs full, p = 0.004). Here hold4 is the best
+  arm (p = 0.035, a secondary test, uncorrected), and bayes is not, staying worse than full (p = 0.039).
+  - Post-hoc explanation, not tested: with the D2 likelihood, existence falls to 0.68 after the first
+    miss and then by about 6 % per miss. It crosses the 0.5 mask after 6 misses (1.2 s), while the
+    mean burst lasts 2 s. The track disappears mid-burst.
+  - hold15 keeps stale tracks too long: timeouts rise 2.5 → 10 % (p = 0.0015).
+- These are pilot results. They decide nothing on their own, so a confirmatory run follows.
+
+**Confirmatory run (pre-registered 2026-11-19, after the pilot and before running):**
+- Fresh seeds 500000–500599 (new partition), 600 paired episodes, frozen C1 s1.
+- Arms: none, bayes, full, D2_none, D2_hold4, D2_bayes.
+- Tests, both on collisions with exact McNemar, two-sided, Holm-corrected over the two, α = 0.05:
+  - (1) bayes vs none under D;
+  - (2) D2_hold4 vs D2_none.
+- Expected power from the pilot discordance: test 1 about 33 discordant pairs; test 2 about 45.
+- Nothing is tuned on the pilot. In particular the bayes hazard and the 0.5 mask stay unchanged under D2.
+  Any fix for D2 is a new pre-registered arm on new seeds.
+- Also reported: timeouts, success, time to arrive and D2_bayes.
+- Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_confirm/`.
