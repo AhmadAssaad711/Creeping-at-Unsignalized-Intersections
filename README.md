@@ -9,6 +9,7 @@ baselines.
 | --- | --- |
 | `src/creeping/` | Importable package. `route_attention` holds route configuration, reward/safety/observation wrappers, attention feature extraction, PPO training, model loading, evaluation and rendering. `ppo_creeping` is the earlier creeping formulation. `paths` defines where results live. |
 | `runners/` | Command-line experiments: route-attention training (`run_route_attention_creeping_experiments.py`), the 12/0.5 benchmark (`run_benchmark12_05_subprocess.py` launching `route_episode_worker.py` per episode), shielded fine-tuning, the native PPO baseline and the forced-zero reset audit. |
+| `experiments/` | Self-contained study packages with their inputs: `pomdp_v1/` (corner-occlusion POMDP study, D vs E; `run_study.py` and README) and `continuous_ablations/` (provenance copy of the continuous MDP ablation queue and its BC inputs). |
 | `notebooks/` | `intersectionPPOCreeping.ipynb`, the earlier creeping formulation notebook. |
 | `reports/` | Frozen report notebooks and `build_12_05_efficiency_report.py`, which regenerates the 12/0.5 report. |
 | `baselines/` | Plain accelerate-only PPO (`Intersection.ipynb`) and the `rl-agents` DQN notebook. |

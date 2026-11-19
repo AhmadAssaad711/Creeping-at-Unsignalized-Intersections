@@ -1,0 +1,18 @@
+{
+  "seeds": "400000-400199",
+  "model": "C:/Users/aha173/agv-artifacts/continuous/ablations/C1_creepBC_creepR_seed1/final.zip",
+  "episodes": 200,
+  "steps": 15168,
+  "transitions": 41068,
+  "exits": 349,
+  "entries_per_step": 0.05524789029535865,
+  "p_conflict_route": 0.6531165311653117,
+  "vehicles_seen": 1107,
+  "occupancy_histogram": {
+    "n=0": 0.019185126582278483,
+    "n=1": 0.12757120253164558,
+    "n=2": 0.2767668776371308,
+    "n>=3": 0.5764767932489452
+  },
+  "mean_vehicles_on_approach": 2.7627900843881856
+}

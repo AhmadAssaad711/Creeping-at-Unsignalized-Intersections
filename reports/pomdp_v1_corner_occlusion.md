@@ -233,7 +233,47 @@ Before the full study:
 3. Optionally check whether E's longer wait at the stop line comes from the belief inputs (zero them at
    test time) or from seed variance.
 
-## 10. Assumptions and open points
+## 10. Full study: two layouts, 3 seeds (decided 2026-11-19)
+
+Both options are run: the pilot layout (L1) and a layout where o1 is still partly hidden at
+commitment (L2). Each has D and E with training seeds 0, 1, 2 and the MDP selection protocol.
+Package: `research/creeping/experiments/pomdp_v1/` (`run_study.py`, inputs, README with commands).
+
+Layout sweep (`experiments/pomdp_v1/layout_sweep.py`, `layout_sweep.csv`): o1 visible from the CZ
+edge at the stop-line pose and at the commitment pose (front of the CZ minus the stopping distance from
+3 m/s):
+
+| setback | range 60 | range 45 | range 40 | range 35 | range 30 |
+|---|---|---|---|---|---|
+| 0 m (building on the road) | 0 / 4 | 0 / 4 | 0 / 4 | 0 / 4 | 0 / 4 |
+| 1-3 m | 0-8 / **48** | 0-8 / 33 | 0-8 / 28 | 0-8 / **23** | 0-8 / 18 |
+
+(stop line / commitment, metres.)
+
+- At the commitment pose the sensor is at (0.75, 4.91), at the edge of o1's lane (y = 4). So a
+  building hides o1 at commitment only if it stands on the road; every off-road setback gives the
+  same 48 m.
+- The binding limit is the sensor range.
+- The frozen occluded policy needs a median 3.4 s from commitment to leaving the CZ (2.4-4.0 s,
+  pilot traces), so a car at 8-9 m/s covers 27-31 m meanwhile.
+
+| layout | building | actor sensor range | o1 visible at commitment |
+|---|---|---|---|
+| L1 | setback 3 m | 60 m | 48 m (more than the 27-31 m needed) |
+| L2 | setback 3 m | 35 m | 23 m (less than needed) |
+
+Implementation: new config field `sensor_range` (default `None` = `perception_distance`). It is read
+only by the actor observation: detections, the belief update, and observed path and centre TTCs. The
+reward, termination and simulator still use `perception_distance = 60 m`. Tests (11, all pass):
+- rewards and trajectories are identical for the MDP, the occluded observation and the occluded
+  observation with a 35 m sensor;
+- a car 40 m away is detected at 60 m range and not at 35 m.
+
+The belief prior is unchanged: it is fitted on simulator truth, independent of the sensor. Cells
+beyond the sensor range keep the predicted occupancy. In L2 the belief's value is in what it carries
+about traffic beyond the visible part of o1, which can reach the CZ while the ego crosses.
+
+## 11. Assumptions and open points
 
 - Range is measured from the ego centre (MDP convention) while line of sight starts at the front
   bumper; a sensor-centred range would change B's candidate set slightly.
