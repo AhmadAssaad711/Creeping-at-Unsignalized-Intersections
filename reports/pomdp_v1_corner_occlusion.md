@@ -314,6 +314,19 @@ Mean change in the commanded acceleration [m/s²]:
 - E ignores the belief. Any difference between D and E in the pilot (section 9) is not caused by E
   acting on it.
 
+Closed loop: E is driven with its belief input replaced for the whole episode. Seeds
+480000–480199, 200 episodes each.
+
+| policy | belief input | S / C / T % | time [s] | creep-zone speed [m/s] | visible at commitment [m] |
+|---|---|---|---|---|---|
+| D | — | 90.5 / 2.0 / 7.5 | 14.39 | 3.76 | 47.5 |
+| E | true belief | 88.5 / 3.0 / 8.5 | 14.64 | 3.60 | 47.9 |
+| E | prior, fixed | 88.5 / 2.0 / 9.5 | 14.66 | 3.58 | 47.9 |
+| E | all zeros | 88.5 / 2.0 / 9.5 | 14.69 | 3.56 | 47.9 |
+
+- Replacing the belief with the prior or with zeros leaves success unchanged (88.5 %) and moves
+  time by at most 0.05 s. This confirms that E does not act on the belief.
+
 ### 11.3 Why: the belief is a function of the current observation
 
 Computed on the same 4,553 pre-CZ steps:
