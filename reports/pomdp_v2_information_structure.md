@@ -248,3 +248,19 @@ summarised (belief), and how the summary reaches the policy (interface).
 **3. Belief quality.** The grid filter is below a constant-speed tracker (step 2). The token belief
 is a tracker. If tokens help, step 3 gains an E_tok arm (fine-tune with track tokens), compared with
 Dm_tok (hold4).
+
+**Probe results for the new variants (2026-11-19):** 100 episodes, seeds 450000–450099, same scoring as
+section 3.1.
+
+| variant | S / C / T % | P1: Y at commit | Y at commit, car seen before | skill [95 % CI] | pass |
+|---|---|---|---|---|---|
+| B8_L1 | 86 / 5 / 9 | 24.7 % | 0.0 % | 0.019 [−0.052, 0.085] | no (P2) |
+| D2_L1 | 84 / 11 / 5 | 17.7 % | 16.7 % | 0.170 [0.074, 0.267] | **yes** |
+
+- **B8 confirms the geometric prediction.** The van hides near cars at commitment often (25 %), but
+  none had been seen before, so history cannot predict them.
+- **D2 passes.**
+  - The frozen memoryless policy collides in 11/100 episodes, against 3/100 under v1_L1 and 9/100
+    under D, on the same seeds.
+  - The probe's history features (constant-speed extrapolation of every car ever tracked) gain less
+    than under D, 0.17 vs 0.30. Within a 2 s dropout, the extrapolation error grows.
