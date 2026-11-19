@@ -6,6 +6,9 @@ reward, occlusion, sensor and detection noise; they differ only in what is appen
   Dm : D + per-cell detections of the 4 previous steps (memory_frames=4, 84 values; raw history);
   E  : D + 3 belief summaries from the Bayesian missed-detection filter (belief_filter="bayes"):
        commit risk, P(undetected car d < 40 m), P(undetected car 40-80 m).
+  E_tok  : D + track tokens, Bayesian existence (track_tokens="bayes"): the belief as vehicle tokens, read by
+           the pretrained attention (added after the zero-shot pilot, report section 3.4);
+  Dm_tok : D + track tokens held 4 steps (track_tokens="hold"): memory in token form.
 Selection and test exactly as v1 (run_study.select_and_test: top 3 of the 20-episode validations ->
 100-episode re-validation 410020-410119 -> 250-episode test 201000-201049 + 430000-430199).
 
@@ -15,11 +18,16 @@ PRE-REGISTERED SUCCESS CRITERIA (report section 3.3, fixed before training):
             slope (action units per unit probability) < 0, 95 % episode-bootstrap CI below 0.
   benefit : E vs D and E vs Dm on the paired test episodes, exact McNemar per seed and pooled over
             seeds, on collisions (two-sided, alpha 0.05); time to arrive on jointly successful episodes.
+TOKEN ARMS (pre-registered 2026-11-19, before training them; report section 3.5):
+  usage   : each selected E_tok / Dm_tok checkpoint is re-tested on the same test seeds with the tokens
+            removed (track_tokens=""); usage = more collisions without tokens, pooled exact McNemar.
+  benefit : E_tok vs D (primary), Dm_tok vs D, E_tok vs Dm_tok, E_tok vs E; pooled exact McNemar on collisions.
 
   python run_training.py train    [--seeds 0 1 2] [--arms D Dm E] [--jobs 3]
   python run_training.py select   [--workers 3]
   python run_training.py control  [--workers 3]   # frozen C1 s1 under the same observation (test seeds)
   python run_training.py usage    [--workers 3]
+  python run_training.py ablate   [--workers 3]   # token arms re-tested without tokens
   python run_training.py summarize
 """
 from __future__ import annotations
@@ -46,7 +54,10 @@ ARMS = {
     "D": dict(visibility_features=True),
     "Dm": dict(visibility_features=True, memory_frames=4),
     "E": dict(visibility_features=True, belief_filter="bayes", belief_summary_in_obs=True),
+    "E_tok": dict(visibility_features=True, track_tokens="bayes"),
+    "Dm_tok": dict(visibility_features=True, track_tokens="hold", track_hold_steps=4),
 }
+TOKEN_ARMS = ("E_tok", "Dm_tok")
 USAGE_SEEDS = list(range(490000, 490050))
 DOSES = (0.0, 0.25, 0.5, 0.75, 1.0)
 WINDOW_STEPS = 15                       # 3 s at 5 Hz, as in the probe
@@ -106,6 +117,23 @@ def control(out: Path, workers: int):
         return
     _, s = E.run("C_frozen", c, RS.TEST_SEEDS, RS.INIT, run_cfg("D"), workers, RS.TRACE_SEEDS)
     print(f"C_frozen: S {s['success_rate']:.3f} C {s['collided_rate']:.3f} T {s['timeout_rate']:.3f}", flush=True)
+
+
+def ablate(out: Path, seeds, workers: int):
+    """Usage test of the token arms: the selected checkpoint on the test seeds with the tokens removed."""
+    import run_pomdp_eval as E
+
+    for arm, seed in itertools.product(TOKEN_ARMS, seeds):
+        d = run_dir(out, arm, seed)
+        sel = d / "selection" / "selected.json"
+        if not sel.exists():
+            print(f"skip {d.name} (not selected)")
+            continue
+        if (d / "selection" / "test_notok_summary.json").exists():
+            continue
+        cfg = dict(run_cfg(arm), track_tokens="")
+        _, s = E.run("test_notok", d / "selection", RS.TEST_SEEDS, json.loads(sel.read_text())["ckpt"], cfg, workers)
+        print(f"{d.name} without tokens: S {s['success_rate']:.3f} C {s['collided_rate']:.3f} T {s['timeout_rate']:.3f}", flush=True)
 
 
 # ----------------------------------------------------------------------------- usage (E only)
@@ -213,30 +241,34 @@ def summarize(out: Path, seeds):
     add("C frozen C1 s1", "C", "-", out / "controls", "C_frozen")
     for arm, seed in itertools.product(ARMS, seeds):
         add(f"{arm} seed {seed}", arm, seed, run_dir(out, arm, seed) / "selection", "test")
+    for arm, seed in itertools.product(TOKEN_ARMS, seeds):
+        add(f"{arm} seed {seed}, tokens removed", f"{arm}_notok", seed, run_dir(out, arm, seed) / "selection", "test_notok")
     per_run = pd.DataFrame(rows)
     per_run.to_csv(s_dir / "per_run.csv", index=False)
     tests = []
-    for ref in ("D", "Dm"):
+    pairs = [("D", "E"), ("Dm", "E"), ("D", "E_tok"), ("D", "Dm_tok"), ("Dm_tok", "E_tok"), ("E", "E_tok"),
+             ("E_tok_notok", "E_tok"), ("Dm_tok_notok", "Dm_tok")]
+    for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:
-            if (ref, seed) not in eps or ("E", seed) not in eps:
+            if (ref, seed) not in eps or (other, seed) not in eps:
                 continue
-            a, b = eps[(ref, seed)], eps[("E", seed)]
+            a, b = eps[(ref, seed)], eps[(other, seed)]
             assert (a.seed.values == b.seed.values).all()
             for col in pooled:
                 oa, ob, p = RS.mcnemar(a[col].astype(bool), b[col].astype(bool))
                 pooled[col][0] += oa
                 pooled[col][1] += ob
-                tests.append(dict(pair=f"{ref} vs E", seed=seed, outcome=col, only_ref=oa, only_E=ob, p_exact=round(p, 4)))
+                tests.append(dict(pair=f"{ref} vs {other}", seed=seed, outcome=col, only_ref=oa, only_other=ob, p_exact=round(p, 4)))
             both = a.success.astype(bool) & b.success.astype(bool)
             diff = (b.time_s - a.time_s)[both]
-            tests.append(dict(pair=f"{ref} vs E", seed=seed, outcome="time_E_minus_ref_s", only_ref=round(float(diff.mean()), 3),
-                              only_E=round(float(1.96 * diff.std() / math.sqrt(max(both.sum(), 1))), 3), p_exact=math.nan))
+            tests.append(dict(pair=f"{ref} vs {other}", seed=seed, outcome="time_other_minus_ref_s", only_ref=round(float(diff.mean()), 3),
+                              only_other=round(float(1.96 * diff.std() / math.sqrt(max(both.sum(), 1))), 3), p_exact=math.nan))
         for col, (oa, ob) in pooled.items():
             n, k = oa + ob, min(oa, ob)
             p = 1.0 if n == 0 else min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
-            tests.append(dict(pair=f"{ref} vs E", seed="pooled", outcome=col, only_ref=oa, only_E=ob, p_exact=round(p, 4)))
-    pd.DataFrame(tests).to_csv(s_dir / "paired_vs_E.csv", index=False)
+            tests.append(dict(pair=f"{ref} vs {other}", seed="pooled", outcome=col, only_ref=oa, only_other=ob, p_exact=round(p, 4)))
+    pd.DataFrame(tests).to_csv(s_dir / "paired.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", 40):
         print(per_run.drop(columns=["arm", "seed"]).to_string(index=False))
         print(pd.DataFrame(tests).to_string(index=False))
@@ -245,7 +277,7 @@ def summarize(out: Path, seeds):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("step", choices=["train", "select", "control", "usage", "summarize"])
+    ap.add_argument("step", choices=["train", "select", "control", "usage", "ablate", "summarize"])
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--arms", nargs="+", default=list(ARMS))
@@ -260,6 +292,8 @@ def main():
         control(args.out, args.workers)
     elif args.step == "usage":
         usage(args.out, args.seeds, args.workers)
+    elif args.step == "ablate":
+        ablate(args.out, args.seeds, args.workers)
     else:
         summarize(args.out, args.seeds)
 

@@ -318,3 +318,27 @@ episodes per arm. Discordant pairs are given as (only first arm collides : only 
   Any fix for D2 is a new pre-registered arm on new seeds.
 - Also reported: timeouts, success, time to arrive and D2_bayes.
 - Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_confirm/`.
+
+### 3.5 Step 3b: fine-tuned token arms under D_L1 (pre-registered 2026-11-19, before training)
+
+**Why.** Section 3.4 showed that the frozen policy already reads coasted tracks given as vehicle
+tokens. The step-3 arm E instead adds new zero-initialised inputs. The token arms test the same
+belief delivered through the interface the policy already has.
+
+**Arms.** Same protocol, budget, seeds 0–2, selection and test seeds as step 3 (`run_training.py`).
+- `E_tok`: D + track tokens with Bayesian existence (`track_tokens="bayes"`, hazard 0.02,
+  p_detect 0.7).
+- `Dm_tok`: D + track tokens held for 4 steps (`track_tokens="hold"`); this is memory in token form.
+
+**Criteria.** All collision tests below use pooled exact McNemar, two-sided, α = 0.05.
+- **Usage.** Re-test each selected checkpoint on the same 250 test seeds with the tokens removed
+  (`run_training.py ablate`).
+  - Usage means more collisions without tokens than with them.
+  - Dose-response on a single input is not used: token presence also feeds the aux TTC features.
+- **Benefit.**
+  - Primary: E_tok vs D on collisions.
+  - Secondary: Dm_tok vs D, E_tok vs Dm_tok, E_tok vs E.
+  - Also reported: time to arrive on jointly successful episodes, timeouts, and the frozen control.
+- **Prediction from the pilot.** E_tok ≈ Dm_tok, both safer than D. Under independent misses a
+  4-step hold already covers 99 % of dropouts, so the Bayesian weighting has little to add under D.
+  A Bayes-vs-hold difference, if any, belongs to D2.
