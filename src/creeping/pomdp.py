@@ -59,6 +59,9 @@ detections (nearest first), with the existence probability as the presence featu
 - "bayes": existence r <- r (1 - h), then r <- r (1 - f pd) / (1 - r f pd), f = 1 if the predicted
   position is visible; dropped below 0.05. The attention masks tokens with presence <= 0.5.
 Coasted tracks with presence > 0.5 also enter the path-obstacle and centre-TTC aux features.
+``track_presence="binary"`` shows kept tracks with presence 1 (existence > 0.5) instead of the soft value;
+``track_oracle_state`` (diagnostic only, not deployable) moves coasted tracks to the missed vehicle's true
+state, isolating the prediction error of constant-velocity coasting from the existence logic.
 Association uses the simulator's vehicle identity (ideal data association; the detections themselves
 are the actor's).
 """
@@ -598,6 +601,7 @@ def deployable_observation(wrapper, st: PomdpState):
     in_view = [v for v in road.vehicles if v is not ego and vis.visible(v.position, exclude=id(v))]
     p_det = float(getattr(cfg, "p_detect", 1.0))
     detected = in_view if p_det >= 1.0 else [v for v in in_view if not _missed(st, cfg, v, p_det)]
+    st.road_vehicles = road.vehicles
     coasted = update_tracks(st, cfg, detected, vis, ego_pos) if getattr(cfg, "track_tokens", "") else []
     dists = [float(np.linalg.norm(np.asarray(v.position) - ego_pos)) for v in detected]
     order = list(np.argsort(dists, kind="stable"))[: cfg.vehicles_count - 1]
@@ -717,13 +721,24 @@ def update_tracks(st, cfg, detected, vis: Visibility, ego_pos) -> list:
     for v in detected:
         st.tracks[id(v)] = dict(pos=np.asarray(v.position, dtype=float).copy(), vel=np.asarray(v.velocity, dtype=float).copy(),
                                 heading=float(v.heading), speed=float(v.speed), L=float(v.LENGTH), W=float(v.WIDTH),
-                                r=1.0, miss=0)
+                                r=1.0, miss=0, veh=v)
+    oracle = bool(getattr(cfg, "track_oracle_state", False))
+    binary = getattr(cfg, "track_presence", "soft") == "binary"
+    alive = {id(v) for v in getattr(st, "road_vehicles", [])} if oracle else set()
     out = []
     for vid in list(st.tracks):
         if vid in det_ids:
             continue
         tr = st.tracks[vid]
-        tr["pos"] = tr["pos"] + tr["vel"] * dt
+        if oracle:                                                       # diagnostic: perfect prediction
+            if vid not in alive:
+                del st.tracks[vid]
+                continue
+            v = tr["veh"]
+            tr.update(pos=np.asarray(v.position, dtype=float).copy(), vel=np.asarray(v.velocity, dtype=float).copy(),
+                      heading=float(v.heading), speed=float(v.speed))
+        else:
+            tr["pos"] = tr["pos"] + tr["vel"] * dt
         tr["miss"] += 1
         if mode == "hold":
             keep = tr["miss"] <= cfg.track_hold_steps
@@ -742,7 +757,10 @@ def update_tracks(st, cfg, detected, vis: Visibility, ego_pos) -> list:
         if not keep or np.linalg.norm(tr["pos"] - ego_pos) > sensor_range(cfg) + 20.0:
             del st.tracks[vid]
             continue
-        out.append(CoastedVehicle(tr))
+        c = CoastedVehicle(tr)
+        if binary:
+            c.existence = 1.0 if c.existence > 0.5 else 0.0
+        out.append(c)
     return out
 
 

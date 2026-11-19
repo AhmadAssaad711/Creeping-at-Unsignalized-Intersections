@@ -355,3 +355,21 @@ def test_track_tokens_coast_missed_vehicles():
         assert np.isclose(ob[13], r, atol=1e-5)
     assert pres_h == [1.0, 1.0, 0.0, 0.0]                      # hold 2 steps, then dropped
     assert pres_b[0] > 0.9 and pres_b[-1] < 0.5                # Bayesian existence decays with misses
+
+
+def test_track_presence_binary_and_oracle_state():
+    brake = np.array([-1.0], dtype=np.float32)
+    kw = dict(ego_s=103.5, cars=[(22.0, 0.0)], occlusion=False, belief_in_obs=False, p_detect=0.7)
+    env_bin, _, _ = scene(track_tokens="bayes", track_presence="binary", **kw)
+    env_or, _, _ = scene(track_tokens="hold", track_hold_steps=10, track_oracle_state=True, **kw)
+    for e in (env_bin, env_or):
+        e._pomdp.rng = np.random.default_rng(0)
+        while e._pomdp.last["detections"] == []:
+            e.step(brake)
+        e._pomdp.rng = _AlwaysMiss()
+    pres = [float(env_bin.step(brake)[0][13]) for _ in range(3)]
+    assert pres == [1.0, 1.0, 0.0]                             # existence 0.936, 0.77, 0.48 -> binary presence
+    for _ in range(5):
+        env_or.step(brake)
+    (tr,) = env_or._pomdp.tracks.values()
+    assert tr["miss"] == 5 and np.allclose(tr["pos"], tr["veh"].position)   # oracle: true state, not coasted

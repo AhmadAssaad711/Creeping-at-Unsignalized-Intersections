@@ -9,7 +9,7 @@ v2 changes what the actor can observe, so that the observation history carries s
 information that the current observation lacks. Then it tests whether a belief helps.
 
 Code: `src/creeping/route_continuous.py` and `src/creeping/pomdp.py`, options off by default;
-`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (18 pass).
+`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (19 pass).
 
 ## 1. Method (fixed before any v2 result)
 
@@ -319,6 +319,44 @@ episodes per arm. Discordant pairs are given as (only first arm collides : only 
 - Also reported: timeouts, success, time to arrive and D2_bayes.
 - Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_confirm/`.
 
+**Confirmatory results (2026-11-20):** 600 paired episodes per arm, seeds 500000–500599.
+
+| arm | S / C / T % | time to arrive (s) | collisions with partner hidden at commit |
+|---|---|---|---|
+| none (D) | 84.8 / 9.0 / 6.2 | 14.20 | 16 |
+| bayes | 87.0 / 3.8 / 9.2 | 14.85 | 5 |
+| full (p_detect 1) | 88.0 / 2.2 / 9.8 | 14.98 | 1 |
+| D2_none | 85.0 / 11.0 / 4.0 | 14.38 | 28 |
+| D2_hold4 | 86.8 / 7.5 / 5.7 | 14.71 | 23 |
+| D2_bayes | 85.0 / 9.0 / 6.0 | 14.52 | 26 |
+
+| comparison | collisions, discordant | p (exact) | timeouts, discordant | time (s) |
+|---|---|---|---|---|
+| **(1) none vs bayes** | 39 : 8 | 5.5 × 10⁻⁶ (Holm 1.1 × 10⁻⁵) | 16 : 34, p 0.015 | +0.59 ± 0.07 |
+| **(2) D2_none vs D2_hold4** | 38 : 17 | 0.0065 (Holm 0.0065) | 12 : 22, p 0.12 | +0.33 ± 0.10 |
+| bayes vs full | 15 : 5 | 0.041 | 15 : 19 | +0.08 ± 0.06 |
+| none vs full | 45 : 4 | < 10⁻⁶ | 19 : 41, p 0.006 | +0.70 ± 0.09 |
+| D2_none vs D2_bayes | 33 : 21 | 0.13 | 10 : 22, p 0.050 | +0.16 ± 0.09 |
+| D2_hold4 vs D2_bayes | 10 : 19 | 0.14 | 14 : 16 | −0.16 ± 0.06 |
+| D2_none vs full | 60 : 7 | < 10⁻⁶ | 9 : 44, p < 10⁻⁴ | +0.58 ± 0.11 |
+| D2_bayes vs full | 47 : 6 | < 10⁻⁶ | 11 : 34, p 0.0008 | +0.41 ± 0.09 |
+
+- **Both pre-registered tests pass.** This is the first positive result of the POMDP line: a belief
+  over missed vehicles, given to the policy as vehicle tokens, makes the frozen MDP policy safer
+  without any training.
+  - Under D, collisions fall 9.0 → 3.8 % (−58 %).
+  - Under D2, hold4 tokens cut collisions 11.0 → 7.5 % (−32 %).
+- **The cost is time.**
+  - Under D, arrival is 0.59 s later and timeouts rise 6.2 → 9.2 %.
+  - Perfect detection costs the same (+0.70 s, timeouts 9.8 %). So this is the price of seeing the
+    traffic, not extra caution from the tokens.
+- **The gap to perfect detection is smaller but not closed.**
+  - Under D: bayes 3.8 % vs 2.2 %, p = 0.041.
+  - Under D2 it is large: best arm 7.5 % vs 2.2 %. Bayes tokens under D2 are not significantly
+    better than none.
+- **Next step.** Bursty dropouts (D2) are the open problem; section 3.6 tests why tokens recover less
+  there.
+
 ### 3.5 Step 3b: fine-tuned token arms under D_L1 (pre-registered 2026-11-19, before training)
 
 **Why.** Section 3.4 showed that the frozen policy already reads coasted tracks given as vehicle
@@ -342,3 +380,31 @@ belief delivered through the interface the policy already has.
 - **Prediction from the pilot.** E_tok ≈ Dm_tok, both safer than D. Under independent misses a
   4-step hold already covers 99 % of dropouts, so the Bayesian weighting has little to add under D.
   A Bayes-vs-hold difference, if any, belongs to D2.
+
+### 3.6 Why tokens recover less under bursty dropouts (pre-registered 2026-11-20, before running)
+
+Under D2, the best token arm (hold4, 7.5 %) stays far from perfect detection (2.2 %). Three hypotheses,
+each isolated by one change. All arms use the frozen C1 s1 under D2_L1, with no training.
+
+| hypothesis | mechanism | test (control → change) |
+|---|---|---|
+| H1 duration | hold4 (0.8 s) and bayes (masked after about 1.2 s) drop the track before a 2 s burst ends | D2_hold4 → D2_hold10 (2 s) |
+| H2 presence magnitude | bayes tokens under D2 carry presence 0.5–0.68, and the policy, trained on presence 1, discounts them | D2_bayes → D2_bayes_bin (presence 1 while existence > 0.5) |
+| H3 prediction error | over a long burst, constant-velocity coasting drifts from the car's real position (IDM braking or accelerating); stale tracks mislead | D2_hold10 → D2_hold10_oracle (track at the car's true state; diagnostic only) |
+
+- **Design.** Fresh seeds 510000–510599, 600 paired episodes.
+  - Arms: D2_none, D2_hold4, D2_hold10, D2_bayes, D2_bayes_bin, D2_hold10_oracle, and full as the
+    reference.
+- **Tests.** Collisions, exact McNemar, Holm over H1–H3, two-sided α = 0.05. Timeouts and time are
+  reported with every test: the pilot's hold15 raised timeouts.
+- **Interpretation, fixed before the data.**
+  - H3 positive and H1 null: the gap is a prediction problem. The next step is a better motion model
+    for tracks (lane-following IDM-aware prediction), not a better existence model.
+  - H1 positive: memory length matters. The step-3b E_tok/Dm_tok question then belongs to D2.
+  - H2 positive: the belief must be encoded as presence 1 plus a separate uncertainty channel, not as
+    a soft presence.
+  - Remaining gap D2_hold10_oracle vs full: tracks of cars that were never detected. Memory cannot
+    remove this part.
+- **Code.** New options `track_presence` ("soft" | "binary") and `track_oracle_state`, both off by
+  default; 19 tests.
+- Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_d2diag/`.

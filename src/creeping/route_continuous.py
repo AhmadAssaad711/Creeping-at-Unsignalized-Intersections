@@ -94,6 +94,8 @@ class ContinuousRouteConfig:
     track_tokens: str = ""             # "" | "hold" | "bayes": coasted tracks of missed vehicles as extra vehicle tokens
     track_hold_steps: int = 4          # "hold": keep a missed track (presence 1) for this many steps
     track_hazard: float = 0.02         # "bayes": per-step prior probability that a track ends (vehicle left / spurious)
+    track_presence: str = "soft"       # "soft": token presence = existence; "binary": 1 if existence > 0.5 else 0
+    track_oracle_state: bool = False   # diagnostic: coasted tracks take the missed vehicle's true position/velocity
     memory_frames: int = 0             # Dm baseline: + memory_frames x 21 per-cell detection values of the previous steps
     belief_filter: str = "v1"          # "v1" (ideal sensing) | "bayes": missed-detection likelihood (1 - f*pd), renormalised per cell
     belief_p_detect: float | None = None  # detection probability assumed by the bayes filter; None = p_detect

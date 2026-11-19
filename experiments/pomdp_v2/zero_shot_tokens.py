@@ -24,6 +24,11 @@ collisions, exact McNemar, Holm-corrected over the two, two-sided alpha 0.05.
   python zero_shot_tokens.py run [--arms none hold4 hold15 bayes full] [--workers 2] [--parallel 5]
   python zero_shot_tokens.py run --seed-start 500000 --episodes 600 --out .../zero_shot_tokens_confirm
       --arms none bayes full D2_none D2_hold4 D2_bayes
+D2 DIAGNOSIS (pre-registered 2026-11-20, before running; report section 3.6): fresh seeds 510000-510599,
+arms D2_none / D2_hold4 / D2_hold10 / D2_bayes / D2_bayes_bin / D2_hold10_oracle / full. Tests (collisions,
+exact McNemar, Holm over three, two-sided alpha 0.05): H1 duration D2_hold4 vs D2_hold10; H2 presence
+magnitude D2_bayes vs D2_bayes_bin; H3 prediction error D2_hold10 vs D2_hold10_oracle.
+
   python zero_shot_tokens.py summarize [--out ...]
 """
 from __future__ import annotations
@@ -52,6 +57,12 @@ ARMS = {
 }
 D2 = dict(D, miss_persistence=0.9)                 # bursty dropouts (mean 2 s), same 30 % miss rate
 ARMS.update({f"D2_{k}": dict(v, miss_persistence=0.9) for k, v in ARMS.items() if k != "full"})
+# D2 diagnosis (report section 3.6): duration, presence magnitude, prediction error
+ARMS.update({
+    "D2_hold10": dict(D2, track_tokens="hold", track_hold_steps=10),
+    "D2_bayes_bin": dict(D2, track_tokens="bayes", track_presence="binary"),
+    "D2_hold10_oracle": dict(D2, track_tokens="hold", track_hold_steps=10, track_oracle_state=True),
+})
 
 
 def _one(args):
@@ -92,6 +103,8 @@ def summarize(out: Path):
     tests = []
     pairs = [("none", "bayes"), ("none", "hold4"), ("none", "hold15"), ("hold4", "bayes"), ("bayes", "full"), ("none", "full")]
     pairs += [(f"D2_{a}", f"D2_{b}") for a, b in pairs[:4]] + [("D2_bayes", "full"), ("D2_none", "full")]
+    pairs += [("D2_hold4", "D2_hold10"), ("D2_bayes", "D2_bayes_bin"), ("D2_hold10", "D2_hold10_oracle"),
+              ("D2_none", "D2_hold10"), ("D2_hold10_oracle", "full")]
     for a, b in pairs:
         if a not in eps or b not in eps:
             continue
