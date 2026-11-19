@@ -170,7 +170,8 @@ def test_rewards_and_trajectories_identical_across_observation_modes():
     traces = []
     for kw in (dict(), POMDP, dict(POMDP, sensor_range=35.0), dict(POMDP, belief_in_obs=False, belief_summary_in_obs=True),
                dict(POMDP, vehicle_occlusion=True, p_detect=0.7, parked_van_d=25.0),   # v2 B/C/D: observation only
-               dict(POMDP, p_detect=0.7, memory_frames=4, belief_filter="bayes", belief_summary_in_obs=True)):  # v2 Dm / E
+               dict(POMDP, p_detect=0.7, memory_frames=4, belief_filter="bayes", belief_summary_in_obs=True),  # v2 Dm / E
+               dict(POMDP, p_detect=0.7, track_tokens="bayes")):                                              # v2 token belief
         env = make_continuous_env(replace(ContinuousRouteConfig(), **kw))
         env.reset(seed=410005)
         rows = []
@@ -326,3 +327,31 @@ def test_memory_frames_hold_previous_detections():
     obs, *_ = env.step(np.array([-1.0], dtype=np.float32))
     mem = obs[-k:].reshape(4, P.N_CELLS)
     assert np.array_equal(mem[1], prev) and mem[0, c] >= 0.5 and not mem[2:].any()       # shifted by one frame
+
+
+class _AlwaysMiss:
+    def random(self):
+        return 0.99
+
+
+def test_track_tokens_coast_missed_vehicles():
+    brake = np.array([-1.0], dtype=np.float32)
+    kw = dict(ego_s=103.5, cars=[(22.0, 0.0)], occlusion=False, belief_in_obs=False, p_detect=0.7)
+    env_b, _, _ = scene(track_tokens="bayes", **kw)
+    env_h, _, _ = scene(track_tokens="hold", track_hold_steps=2, **kw)
+    for e in (env_b, env_h):
+        e._pomdp.rng = np.random.default_rng(0)                # until the car is detected once
+        while e._pomdp.last["detections"] == []:
+            e.step(brake)
+        e._pomdp.rng = _AlwaysMiss()                           # from now on the car is always missed
+    r, pres_b, pres_h = 1.0, [], []
+    for k in range(4):
+        ob = env_b.step(brake)[0]
+        oh = env_h.step(brake)[0]
+        pres_b.append(ob[13])                                  # token row 1, presence
+        pres_h.append(oh[13])
+        r = r * 0.98
+        r = r * 0.3 / (1 - r * 0.7)
+        assert np.isclose(ob[13], r, atol=1e-5)
+    assert pres_h == [1.0, 1.0, 0.0, 0.0]                      # hold 2 steps, then dropped
+    assert pres_b[0] > 0.9 and pres_b[-1] < 0.5                # Bayesian existence decays with misses

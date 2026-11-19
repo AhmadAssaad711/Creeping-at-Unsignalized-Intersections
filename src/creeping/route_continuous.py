@@ -90,6 +90,10 @@ class ContinuousRouteConfig:
     parked_van_d: float | None = None  # B: parked van on o1's near shoulder, centre this far upstream of x=0 [m]
     vehicle_occlusion: bool = False    # C: every other vehicle's footprint blocks line of sight
     p_detect: float = 1.0              # D: per-step detection probability of a visible vehicle (seeded, independent)
+    miss_persistence: float = 0.0      # D2: P(missed | missed at the previous step) per vehicle; the mean miss rate stays 1 - p_detect
+    track_tokens: str = ""             # "" | "hold" | "bayes": coasted tracks of missed vehicles as extra vehicle tokens
+    track_hold_steps: int = 4          # "hold": keep a missed track (presence 1) for this many steps
+    track_hazard: float = 0.02         # "bayes": per-step prior probability that a track ends (vehicle left / spurious)
     memory_frames: int = 0             # Dm baseline: + memory_frames x 21 per-cell detection values of the previous steps
     belief_filter: str = "v1"          # "v1" (ideal sensing) | "bayes": missed-detection likelihood (1 - f*pd), renormalised per cell
     belief_p_detect: float | None = None  # detection probability assumed by the bayes filter; None = p_detect

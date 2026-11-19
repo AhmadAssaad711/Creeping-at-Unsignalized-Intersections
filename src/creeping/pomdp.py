@@ -50,6 +50,17 @@ summaries are over cells *without a detection* instead (an undetected car may si
 Memory baseline (``memory_frames=K``, v2 arm Dm): appends, last of all, the per-cell detections of
 the K previous steps (most recent first, K x 21 values): 0 = no detection in the cell, else
 0.5 + 0.5 min(v, 10)/10 for the detected speed v. Raw observation history, no motion model or prior.
+
+Track tokens (``track_tokens="hold" | "bayes"``, v2): the belief is given to the policy in the form it
+already understands, as vehicle tokens. Every detected vehicle starts / refreshes a track; a track
+not detected at a step is coasted at constant velocity and shown in a free token slot after the real
+detections (nearest first), with the existence probability as the presence feature (token[0]):
+- "hold": presence 1 for ``track_hold_steps`` missed steps, then dropped (memory in token form);
+- "bayes": existence r <- r (1 - h), then r <- r (1 - f pd) / (1 - r f pd), f = 1 if the predicted
+  position is visible; dropped below 0.05. The attention masks tokens with presence <= 0.5.
+Coasted tracks with presence > 0.5 also enter the path-obstacle and centre-TTC aux features.
+Association uses the simulator's vehicle identity (ideal data association; the detections themselves
+are the actor's).
 """
 from __future__ import annotations
 
@@ -550,6 +561,8 @@ class PomdpState:
         self.density_level = None
         # variant D detection draws: own stream, so the simulator's RNG and traffic are unchanged
         self.rng = np.random.default_rng([int(seed or 0), 4711])
+        self.tracks: dict = {}
+        self.missed: dict = {}            # D2: vehicle id -> missed at its previous in-view step
         k = int(getattr(self.cfg, "memory_frames", 0))
         self.memory = [np.zeros(N_CELLS, dtype=np.float32) for _ in range(k)]
         if self.belief is not None:
@@ -584,16 +597,18 @@ def deployable_observation(wrapper, st: PomdpState):
 
     in_view = [v for v in road.vehicles if v is not ego and vis.visible(v.position, exclude=id(v))]
     p_det = float(getattr(cfg, "p_detect", 1.0))
-    detected = in_view if p_det >= 1.0 else [v for v in in_view if st.rng.random() < p_det]
+    detected = in_view if p_det >= 1.0 else [v for v in in_view if not _missed(st, cfg, v, p_det)]
+    coasted = update_tracks(st, cfg, detected, vis, ego_pos) if getattr(cfg, "track_tokens", "") else []
     dists = [float(np.linalg.norm(np.asarray(v.position) - ego_pos)) for v in detected]
     order = list(np.argsort(dists, kind="stable"))[: cfg.vehicles_count - 1]
+    cdist = [float(np.linalg.norm(c.position - ego_pos)) for c in coasted]
+    corder = list(np.argsort(cdist, kind="stable"))[: max(cfg.vehicles_count - 1 - len(order), 0)]
+    rows_v = [(detected[i], dists[i], 1.0) for i in order] + [(coasted[i], cdist[i], coasted[i].existence) for i in corder]
     speeds = {}
-    for row, i in enumerate(order, start=1):
-        v = detected[i]
+    for row, (v, dist, presence) in enumerate(rows_v, start=1):
         rel = rot @ (np.asarray(v.position, dtype=float) - ego_pos)
         rel_v = rot @ (np.asarray(v.velocity, dtype=float) - ego_vel)
         dh = v.heading - ego.heading
-        dist = dists[i]
         closing = -float(np.dot(rel, rel_v)) / max(dist, 1e-3)
         ttc_feat = 1.0 if closing <= 1e-3 else min(dist / closing, 10.0) / 10.0
         cross = deployable_crossing(net, ego_ds, ego_path, v)
@@ -602,7 +617,7 @@ def deployable_observation(wrapper, st: PomdpState):
         else:
             acc = 0.0
         tokens[row] = [
-            1.0, np.clip(rel[0] / 50.0, -2, 2), np.clip(rel[1] / 50.0, -2, 2),
+            presence, np.clip(rel[0] / 50.0, -2, 2), np.clip(rel[1] / 50.0, -2, 2),
             np.clip(rel_v[0] / 10.0, -3, 3), np.clip(rel_v[1] / 10.0, -3, 3),
             math.cos(dh), math.sin(dh), min(dist / 50.0, 2.0), v.speed / 10.0, np.clip(acc / 6.0, -1.5, 1.5),
             float(math.isfinite(cross)), min(cross, cfg.path_length) / cfg.path_length if math.isfinite(cross) else 1.0,
@@ -613,13 +628,14 @@ def deployable_observation(wrapper, st: PomdpState):
         speeds[id(v)] = float(v.speed)
     st.prev_speed = speeds
 
-    shown = [detected[i] for i in order]
+    sure = [c for c in coasted if c.existence > 0.5]
+    shown = [detected[i] for i in order] + [coasted[i] for i in corder if coasted[i].existence > 0.5]
     obstacle_d, obstacle = path_obstacle(ego, shown, ego_ds, ego_path, ego_head)
     path_ttc = math.inf
     if math.isfinite(obstacle_d):
         closing = max(float(ego.speed) - float(getattr(obstacle, "speed", 0.0)), 0.0)
         path_ttc = obstacle_d / max(closing, 1.0) if obstacle.speed < ego.speed + 1.0 else math.inf
-    center_ttc = centre_ttc_from(ego, detected, max_distance=sensor_range(cfg))
+    center_ttc = centre_ttc_from(ego, list(detected) + sure, max_distance=sensor_range(cfg))
     lane = ego.lane_index
     inside = str(lane[0]).startswith("ir")
     aux = np.asarray([
@@ -664,6 +680,70 @@ def deployable_observation(wrapper, st: PomdpState):
         log.update(memory=np.stack(st.memory))
     st.last = log
     return np.concatenate(parts).astype(np.float32)
+
+
+def _missed(st, cfg, v, p_det: float) -> bool:
+    """Detection draw for an in-view vehicle. Independent (D) unless miss_persistence > 0 (D2): a per-vehicle
+    two-state Markov chain with P(miss | missed before) = rho and P(miss | detected before) chosen so the
+    stationary miss rate is 1 - p_det (mean burst 1 / (1 - rho) steps)."""
+    rho = float(getattr(cfg, "miss_persistence", 0.0))
+    if rho <= 0.0:
+        return st.rng.random() >= p_det
+    q = 1.0 - p_det
+    p_miss = rho if st.missed.get(id(v), False) else q * (1.0 - rho) / p_det
+    m = bool(st.rng.random() < p_miss)
+    st.missed[id(v)] = m
+    return m
+
+
+class CoastedVehicle:
+    """A missed vehicle's track, predicted at constant velocity (duck-types the fields the builder reads)."""
+    crashed = False
+    action: dict = {}
+
+    def __init__(self, tr: dict):
+        self.position, self.velocity = tr["pos"], tr["vel"]
+        self.heading, self.speed, self.existence = tr["heading"], tr["speed"], tr["r"]
+        self.LENGTH, self.WIDTH = tr["L"], tr["W"]
+
+
+def update_tracks(st, cfg, detected, vis: Visibility, ego_pos) -> list:
+    """Refresh tracks from detections, coast and score the missed ones; returns the coasted tracks."""
+    mode = cfg.track_tokens
+    assert mode in ("hold", "bayes"), mode
+    dt = 1.0 / cfg.policy_frequency
+    pd_b = cfg.belief_p_detect if cfg.belief_p_detect is not None else cfg.p_detect
+    det_ids = {id(v) for v in detected}
+    for v in detected:
+        st.tracks[id(v)] = dict(pos=np.asarray(v.position, dtype=float).copy(), vel=np.asarray(v.velocity, dtype=float).copy(),
+                                heading=float(v.heading), speed=float(v.speed), L=float(v.LENGTH), W=float(v.WIDTH),
+                                r=1.0, miss=0)
+    out = []
+    for vid in list(st.tracks):
+        if vid in det_ids:
+            continue
+        tr = st.tracks[vid]
+        tr["pos"] = tr["pos"] + tr["vel"] * dt
+        tr["miss"] += 1
+        if mode == "hold":
+            keep = tr["miss"] <= cfg.track_hold_steps
+        else:
+            r = tr["r"] * (1.0 - cfg.track_hazard)
+            rho = float(getattr(cfg, "miss_persistence", 0.0))
+            if rho <= 0.0:
+                p_hit = pd_b                                             # D: independent misses
+            elif tr["miss"] <= 1:
+                p_hit = 1.0 - (1.0 - pd_b) * (1.0 - rho) / pd_b          # D2: a burst rarely starts
+            else:
+                p_hit = 1.0 - rho                                        # D2: a burst rarely ends
+            m = p_hit if vis.visible(tr["pos"]) else 0.0
+            tr["r"] = r * (1.0 - m) / max(1.0 - r * m, 1e-12)
+            keep = tr["r"] >= 0.05
+        if not keep or np.linalg.norm(tr["pos"] - ego_pos) > sensor_range(cfg) + 20.0:
+            del st.tracks[vid]
+            continue
+        out.append(CoastedVehicle(tr))
+    return out
 
 
 def belief_summary(p: np.ndarray, frac: np.ndarray, risk: float, detected_cells=None) -> np.ndarray:

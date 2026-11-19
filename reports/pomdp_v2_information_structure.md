@@ -195,3 +195,56 @@ logit of the filter, cross-fitted), and the history logistic.
   - E > D and E ≈ Dm: memory helps, and the explicit belief adds nothing over raw memory;
   - E > D and E > Dm: the belief helps beyond memory;
   - E ≈ D: the belief helps nothing; usage decides whether E ignores it or uses it without benefit.
+
+### 3.4 Architectural review and new lines of work (2026-11-19, before running)
+
+The pipeline has three layers: what is hidden (information structure), how the history is
+summarised (belief), and how the summary reaches the policy (interface).
+
+**1. Information structure: static occluders cannot re-hide a car in this layout.**
+- Geometry with the parked van on o1's near shoulder:
+  - Van 8 m upstream: visible stretch of o1 at the stop-line pose 0–26 m; with the ego 2.6 m
+    further back, 0–8 m.
+  - Van 12 m upstream: 0–46 m at the stop line; 0–14 m with the ego 2.6 m back.
+- The visible stretch always starts at the conflict zone and only grows as the ego advances.
+  Approaching cars move toward the CZ, so they move into view, never out of it.
+- Consequence: a static occluder produces never-seen cars, not re-hidden ones, so the history
+  cannot help. This explains why v1, B and the L2 variants fail P2.
+- **Prediction, to be tested:** B8_L1 (van 8 m upstream) fails P2.
+- Hidden state that history can reveal must therefore come from:
+  - the perception channel: missed detections, D;
+  - moving occluders: C, rare at commitment here;
+  - hidden intent: not tested yet.
+- **New variant D2_L1:** bursty dropouts (`miss_persistence=0.9`). A per-vehicle two-state Markov
+  chain with the same 30 % miss rate as D, and a mean dropout of 10 steps (2 s). Checked:
+  simulated miss rate 0.300, mean burst 10.1 steps.
+  - This is the realistic form of perception dropouts.
+  - Independent misses (D) are almost fully covered by a 4-step memory, since 0.3⁴ < 1 %.
+    Bursts are not.
+- **Probe:** B8_L1 and D2_L1, with the step-1 criteria unchanged.
+
+**2. Interface: the belief enters through a weak path.**
+- In v1 E and v2 E, belief inputs join *after* the attention, through zero-initialised weights.
+  A 100k-step fine-tune must create the dependence from nothing. v1 E never did.
+- The policy already reacts to vehicle tokens. New option `track_tokens`, with ideal data
+  association by vehicle identity:
+  - a missed vehicle's track is coasted at constant velocity and shown as a vehicle token in a free
+    slot;
+  - `"hold"`: shown with presence 1 for K steps;
+  - `"bayes"`: shown with presence equal to its existence probability.
+    - Hazard 0.02 per step.
+    - Missed-detection likelihood: independent for D. For D2 it uses the burst chain: the first
+      miss is strong evidence, since P(burst starts) is 0.043; later misses are weak, since
+      P(burst ends) is 0.1.
+    - Tokens with presence ≤ 0.5 are masked by the attention.
+- This needs no new weights, so the **frozen** C1 s1 can use it zero-shot.
+- **Experiment:** `experiments/pomdp_v2/zero_shot_tokens.py`.
+  - Frozen C1 s1, pilot seeds 470000–470199, 200 paired episodes per arm.
+  - Under D: none / hold4 / hold15 / bayes. Under D2: the same four arms. Plus `full`
+    (p_detect 1) as the upper reference.
+  - **Primary test:** collisions, bayes vs none under D, exact McNemar, two-sided α = 0.05.
+  - **Secondary tests:** the same comparison under D2; hold vs none; bayes vs hold4.
+
+**3. Belief quality.** The grid filter is below a constant-speed tracker (step 2). The token belief
+is a tracker. If tokens help, step 3 gains an E_tok arm (fine-tune with track tokens), compared with
+Dm_tok (hold4).

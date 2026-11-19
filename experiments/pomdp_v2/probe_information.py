@@ -70,9 +70,12 @@ VARIANTS = {
     "A_L2": dict(L2, density_levels=DENSITY),
     "B20_L1": dict(parked_van_d=20.0),
     "B35_L1": dict(parked_van_d=35.0),
+    "B8_L1": dict(parked_van_d=8.0),       # added 2026-11-19 after B20 failed P1: van close to the corner
+    "B12_L1": dict(parked_van_d=12.0),
     "C_L1": dict(vehicle_occlusion=True),
     "C_L2": dict(L2, vehicle_occlusion=True),
     "D_L1": dict(p_detect=0.7),
+    "D2_L1": dict(p_detect=0.7, miss_persistence=0.9),   # added 2026-11-19: bursty dropouts, mean burst 10 steps (2 s)
 }
 SEED0 = 450000
 NEAR = 40.0
