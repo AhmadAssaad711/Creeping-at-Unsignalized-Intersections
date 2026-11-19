@@ -92,7 +92,7 @@ hidden traffic). Verified on 300 occluded observations: action mean, std and val
 reference to 0.0; changing the belief at initialisation changes nothing; the new columns receive
 non-zero gradients and move during PPO (test).
 
-## 6. Validation (all pass: `tests/test_pomdp_occlusion.py`, 10 tests)
+## 6. Validation (all pass: `tests/test_pomdp_occlusion.py`, 10 tests at the time; 15 after section 11)
 
 | test | result |
 |---|---|
@@ -273,7 +273,90 @@ The belief prior is unchanged: it is fitted on simulator truth, independent of t
 beyond the sensor range keep the predicted occupancy. In L2 the belief's value is in what it carries
 about traffic beyond the visible part of o1, which can reach the CZ while the ego crosses.
 
-## 11. Assumptions and open points
+## 11. Negative result: in this formulation the belief carries no usable information (2026-11-19)
+
+The full study was stopped at 13:06 on 2026-11-19, after the first L1 batch.
+- **Completed:** L1 D and E, training seeds 0 and 1, 100k steps each. Kept in
+  `agv-artifacts/pomdp_study/runs/`.
+- **Not run:** L1 seed 2 and all of L2. Three trainings started at 13:00-13:06 were stopped within
+  minutes and moved to `stopped_partial/`.
+
+The reason is a design flaw found while analysing the pilot, not the training results.
+
+### 11.1 Validation during training (20 episodes per checkpoint; noisy)
+
+| run | 0 | 25k | 50k | 75k | 100k |
+|---|---|---|---|---|---|
+| L1 D s0 | 70 / 10 / 20 | 80 / 5 / 15 | 75 / 5 / 20 | 65 / 0 / 35 | 75 / 0 / 25 |
+| L1 D s1 | 70 / 10 / 20 | 85 / 0 / 15 | 80 / 5 / 15 | 75 / 5 / 20 | 90 / 0 / 10 |
+| L1 E s0 | 70 / 10 / 20 | 90 / 5 / 5 | 75 / 10 / 15 | 85 / 0 / 15 | 75 / 0 / 25 |
+| L1 E s1 | 70 / 10 / 20 | 80 / 0 / 20 | 80 / 5 / 15 | 90 / 5 / 5 | 90 / 0 / 10 |
+
+(success / collision / timeout %.) No separation between D and E at any checkpoint.
+
+### 11.2 What the policy does with the belief (pilot E, L1, seeds 480000-480099)
+
+Analysis: `experiments/pomdp_v1/belief_actions.py`.
+- **Method.** Along E's own trajectories, the policy is re-queried at every step with only the
+  84 belief inputs edited; everything else in its input is left identical.
+- **Scale.** The acceleration E commands has a standard deviation of 1.2 m/s².
+
+Mean change in the commanded acceleration [m/s²]:
+
+| ego position | steps | hidden part set to empty | car at 9 m/s in nearest hidden cell | belief = prior | belief = 0 |
+|---|---|---|---|---|---|
+| s < 92 m | 2210 | +0.00 | +0.13 | +0.00 | -0.00 |
+| 92-100 m | 1427 | +0.01 | +0.07 | -0.01 | -0.01 |
+| 100 m to CZ | 916 | +0.03 | +0.01 | -0.02 | -0.02 |
+
+- Scaling the belief mass in hidden cells from 0 to 4x leaves the mean action flat in every
+  position band. Near the stop line it moves slightly the wrong way: +0.12 m/s² from 0x to 4x.
+- E ignores the belief. Any difference between D and E in the pilot (section 9) is not caused by E
+  acting on it.
+
+### 11.3 Why: the belief is a function of the current observation
+
+Computed on the same 4,553 pre-CZ steps:
+- **Nothing is ever hidden again.** The occluder is static, vehicles do not block the view,
+  detection is perfect and the ego only moves forward. In 0.00 % of steps did any cell's visible
+  fraction decrease.
+- **The belief over hidden cells stays at the base rate.** For hidden cells 10-40 m from the CZ the
+  belief is 0.08-0.10 with an across-step SD of 0.03-0.04. The true occupancy there is 0.08-0.09.
+  The belief has no episode-specific content about the hidden part.
+- **Hidden traffic is irrelevant at commitment in L1.** In 0 of 100 episodes was a car within 40 m
+  of the CZ hidden at the commitment step; 48 m was visible.
+- **L2 does not remove the problem.** It makes the hidden part relevant at commitment, but the
+  belief there is still the constant base rate. The memoryless policy D, with its two visibility
+  features, already knows how much is hidden.
+
+Conclusion: with this information structure, D and E have the same information by construction. A
+null D vs E result is expected and E ignoring the belief is the correct solution. The v1 setup
+cannot answer "does an explicit belief help?".
+
+### 11.4 What a usable formulation needs (POMDP v2)
+
+At decision time there must be hidden traffic that matters for safety and can be inferred only
+from the observation history. Candidate variants, implemented as config options that are off by
+default (v1 behaviour unchanged; tests in `tests/test_pomdp_occlusion.py`, 15 pass):
+
+| variant | option | mechanism |
+|---|---|---|
+| A | `density_levels` | traffic level drawn per episode and hidden from the actor, so the history says how busy the hidden part is |
+| B | `parked_van_d` | parked van on o1's near shoulder: a second static occluder that creates a hidden window part-way down o1 |
+| C | `vehicle_occlusion` | other vehicles block line of sight, so cars disappear behind cars |
+| D | `p_detect` | each visible vehicle is detected with probability p per step |
+
+Also added: `belief_summary_in_obs`, which gives the actor 3 compact belief summaries instead of
+the 84-value grid. These are commit risk, P(a car in hidden cells < 40 m) and P(a car in hidden
+cells 40-80 m).
+
+Work continues in `experiments/pomdp_v2/` and `reports/pomdp_v2_information_structure.md`:
+1. **Probe.** Before any training, an information probe checks each variant against
+   pre-registered criteria.
+2. **Belief filters.** Only the variants that pass get belief filters.
+3. **Training.** Then training of D, D with memory (stacked observations) and E.
+
+## 12. Assumptions and open points
 
 - Range is measured from the ego centre (MDP convention) while line of sight starts at the front
   bumper; a sensor-centred range would change B's candidate set slightly.
