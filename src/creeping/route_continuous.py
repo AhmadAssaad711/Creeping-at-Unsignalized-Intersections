@@ -90,6 +90,8 @@ class ContinuousRouteConfig:
     parked_van_d: float | None = None  # B: parked van on o1's near shoulder, centre this far upstream of x=0 [m]
     vehicle_occlusion: bool = False    # C: every other vehicle's footprint blocks line of sight
     p_detect: float = 1.0              # D: per-step detection probability of a visible vehicle (seeded, independent)
+    belief_filter: str = "v1"          # "v1" (ideal sensing) | "bayes": missed-detection likelihood (1 - f*pd), renormalised per cell
+    belief_p_detect: float | None = None  # detection probability assumed by the bayes filter; None = p_detect
     approach_model: str = ""           # fitted motion model / priors (.npz); kinematic fallback if empty
     # Reward
     w_progress: float = 0.1

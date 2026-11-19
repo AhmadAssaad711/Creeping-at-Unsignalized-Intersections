@@ -9,7 +9,7 @@ v2 changes what the actor can observe, so that the observation history carries s
 information that the current observation lacks. Then it tests whether a belief helps.
 
 Code: `src/creeping/route_continuous.py` and `src/creeping/pomdp.py`, options off by default;
-`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (15 pass).
+`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (16 pass).
 
 ## 1. Method (fixed before any v2 result)
 
@@ -60,4 +60,66 @@ The work proceeds in four steps; each step is entered only if the previous one p
 
 ## 3. Results
 
-(Filled in as each step completes.)
+### 3.1 Step 1: information probe (2026-11-19)
+
+Setup:
+- Frozen C1 s1 policy, deterministic actions.
+- Seeds 450000–450099, the same 100 seeds for every variant.
+- Outputs in `~/agv-artifacts/pomdp_v2/probe/`, scores in `probe_scores.csv`.
+- Planned variants not run: A_L1 and B35_L1. A was run in L2, where the prior matters most. B35 was
+  dropped after B20 failed P1.
+
+| variant | S / C / T % | P1: Y at commit | Y at commit, car in view but missed | Brier memoryless | Brier history | skill [95 % CI] | pass |
+|---|---|---|---|---|---|---|---|
+| v1_L1 | 89 / 3 / 8 | 0.0 % | 0.0 % | 0.136 | 0.129 | 0.052 [−0.028, 0.126] | no (P1, P2) |
+| v1_L2 | 83 / 3 / 14 | 29.2 % | 0.0 % | 0.219 | 0.214 | 0.026 [−0.023, 0.074] | no (P2) |
+| A_L2 | 88 / 3 / 9 | 26.3 % | 0.0 % | 0.228 | 0.224 | 0.018 [−0.038, 0.070] | no (P2) |
+| B20_L1 | 88 / 1 / 11 | 2.1 % | 0.0 % | 0.197 | 0.182 | 0.076 [−0.003, 0.153] | no (P1, P2) |
+| C_L1 | 84 / 2 / 14 | 3.1 % | 0.0 % | 0.142 | 0.141 | 0.008 [−0.060, 0.069] | no (P1, P2) |
+| C_L2 | 81 / 3 / 16 | 28.9 % | 0.0 % | 0.212 | 0.207 | 0.022 [−0.023, 0.070] | no (P2) |
+| **D_L1** | 86 / 9 / 5 | **25.8 %** | 24.7 % | 0.220 | 0.155 | **0.296 [0.234, 0.357]** | **yes** |
+
+Interpretation:
+- **v1_L1** reproduces the v1 negative result.
+- **L2 (35 m sensor).** Near cars are often undetected at commitment (29 %), but they come from
+  beyond the sensor range and were never seen. History cannot predict them, only the prior can,
+  and the memoryless predictor already uses it.
+- **A, unobserved density.** The vehicles seen so far per second do not reveal the traffic level
+  well enough to improve the prediction (skill 0.02). A full density-mixture filter could in
+  principle extract more. The probe's history features are the plain version of that evidence,
+  and they found none, so A stops here as pre-registered.
+- **B, parked van 20 m upstream.** At commitment the sensor is almost at o1's lane, and the van
+  hides a near car in only 2 % of episodes.
+- **C, vehicle occlusion.** Rarely hides a near car at commitment in L1 (3 %). In L2 the hidden
+  near cars are again the never-seen ones.
+- **D, p_detect 0.7.** Passes clearly. Almost every Y at commitment is a car that is in view but
+  missed this step, and was detected before (24.7 % of 25.8 %).
+  - The frozen memoryless policy collides in 9/100 episodes under D, against 3/100 under v1_L1 on
+    the same seeds. Discordant pairs are 8 vs 2; exact McNemar p = 0.11, so the difference is not
+    significant.
+  - Caveat: with independent misses, a short memory is enough. P(missed 4 steps in a row) =
+    0.3⁴ ≈ 0.8 %, so the step-3 comparison of E against the memory baseline Dm is the decisive one.
+
+### 3.2 Step 2: belief filter for D (pre-registered 2026-11-19, before running)
+
+**Filter.** `belief_filter="bayes"`, in `pomdp.ApproachBelief`; `tests/test_pomdp_occlusion.py`
+now has 16 tests. A vehicle in a cell with visible fraction f is detected with probability f·pd. A
+cell without a detection is updated as
+`P[c,k] ← P[c,k](1 − f·pd) / (1 − q_c·f·pd)`, where q_c is the cell's occupancy. A detection still
+makes its cell certain. The default stays `"v1"`.
+
+**Prediction of Y from a filter:** P(an undetected car with d < 40 m) = 1 − ∏(1 − q_c), taken over
+cells with centre d < 40 m and no detection.
+
+**Script:** `experiments/pomdp_v2/validate_filter.py`.
+- Same policy and seeds as the probe. The replay must reproduce the probe's Y at every step,
+  verified on a 2-episode smoke test.
+- The filters run passively, so the policy never sees them:
+  - `bayes_pd0.7`: true pd, the primary filter;
+  - `bayes_pd0.5` and `bayes_pd0.9`: misspecified pd;
+  - `v1`: negative control.
+
+**Criterion F1.** On the probe's window, the raw (uncalibrated) `bayes_pd0.7` prediction must have
+a Brier skill over the memoryless logistic of at least 0.10, with the 95 % episode-bootstrap CI
+above 0. Reported regardless: every filter raw and recalibrated (logistic on memoryless features +
+logit of the filter, cross-fitted), and the history logistic.

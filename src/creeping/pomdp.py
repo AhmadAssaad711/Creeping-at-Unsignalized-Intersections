@@ -44,6 +44,8 @@ the flattened grid (cells x speed bins) after the visibility features.
 ``belief_summary_in_obs=True`` appends 3 compact summaries of the same belief after that
 (:func:`belief_summary`): commit risk, P(a car in a hidden cell with d < 40 m) and P(a car in a
 hidden cell with 40 <= d < 80 m). Hidden = visible fraction < 1 (includes out of sensor range).
+With ``belief_filter="bayes"`` (v2, variant D) the update models missed detections and the two
+summaries are over cells *without a detection* instead (an undetected car may sit in view).
 """
 from __future__ import annotations
 
@@ -318,11 +320,17 @@ class ApproachBelief:
     position uniform inside the cell). Hidden cells (f = 0) keep their predicted probability.
     The estimator never reads the simulator: inputs are detections (d, v) of visible vehicles and
     the per-cell visible fraction, both produced by the observation builder.
+
+    ``filter="bayes"`` (grid mode, POMDP v2 variant D): a vehicle in a cell with visible fraction f is
+    detected with probability f * p_detect, so a cell without a detection is updated by Bayes' rule
+    P[c, k] <- P[c, k] (1 - f pd) / (1 - q_c f pd), q_c = sum_k P[c, k] (occupied vs empty).
+    With pd = 1 this differs from v1 only by that per-cell renormalisation.
     """
 
-    def __init__(self, model: ApproachModel, mode: str = "grid"):
-        assert mode in ("grid", "single")
-        self.model, self.mode = model, mode
+    def __init__(self, model: ApproachModel, mode: str = "grid", filter: str = "v1", p_detect: float = 1.0):
+        assert mode in ("grid", "single") and filter in ("v1", "bayes")
+        assert filter == "v1" or mode == "grid"
+        self.model, self.mode, self.filter, self.p_detect = model, mode, filter, float(p_detect)
         self.reset()
 
     def reset(self):
@@ -352,7 +360,15 @@ class ApproachBelief:
     def update(self, detections, visible_fraction):
         """detections: list of (d, v) for visible vehicles on the approach; visible_fraction: (N_CELLS,)."""
         f = np.clip(np.asarray(visible_fraction, dtype=float), 0.0, 1.0)
-        if self.mode == "grid":
+        if self.mode == "grid" and self.filter == "bayes":
+            miss = f * self.p_detect                      # P(detected | occupied) per cell
+            q = np.clip(self.p.sum(axis=1), 0.0, 1.0)
+            self.p *= ((1.0 - miss) / np.maximum(1.0 - q * miss, 1e-12))[:, None]
+            for d, v in detections:
+                c, k = cell_of(d), speed_bin(v)
+                self.p[c, :] = 0.0
+                self.p[c, k] = 1.0
+        elif self.mode == "grid":
             self.p *= (1.0 - f)[:, None]
             for d, v in detections:
                 c, k = cell_of(d), speed_bin(v)
@@ -515,7 +531,12 @@ class PomdpState:
     def __init__(self, cfg, model: ApproachModel | None):
         self.cfg = cfg
         self.model = model
-        self.belief = ApproachBelief(model, cfg.belief) if (cfg.belief != "none" and model is not None) else None
+        self.belief = None
+        if cfg.belief != "none" and model is not None:
+            filt = getattr(cfg, "belief_filter", "v1")
+            pd_b = getattr(cfg, "belief_p_detect", None)
+            pd_b = float(getattr(cfg, "p_detect", 1.0)) if pd_b is None else float(pd_b)
+            self.belief = ApproachBelief(model, cfg.belief, filter=filt, p_detect=pd_b)
         self.reset()
 
     def reset(self, seed=None):
@@ -622,7 +643,8 @@ def deployable_observation(wrapper, st: PomdpState):
         vec = st.belief.step(dets, frac)
         t_in, t_out = commit_now_window(s_now, float(ego.speed), st.cz, float(ego.LENGTH), cfg.accel_max, cfg.max_speed)
         log.update(belief=st.belief.p.copy(), commit_risk=st.belief.commit_risk(t_in, t_out, st.cz.width))
-        log.update(belief_summary=belief_summary(st.belief.p, frac, log["commit_risk"]))
+        det_cells = {cell_of(d) for d, _ in dets} if st.belief.filter == "bayes" else None
+        log.update(belief_summary=belief_summary(st.belief.p, frac, log["commit_risk"], det_cells))
         if cfg.belief_in_obs:
             parts.append(vec)
         if getattr(cfg, "belief_summary_in_obs", False):
@@ -631,13 +653,19 @@ def deployable_observation(wrapper, st: PomdpState):
     return np.concatenate(parts).astype(np.float32)
 
 
-def belief_summary(p: np.ndarray, frac: np.ndarray, risk: float) -> np.ndarray:
+def belief_summary(p: np.ndarray, frac: np.ndarray, risk: float, detected_cells=None) -> np.ndarray:
     """[commit risk, P(car in hidden cells d < 40 m), P(car in hidden cells 40 <= d < 80 m)], each in [0, 1].
 
-    p: (N_CELLS, N_SPEED) belief; frac: (N_CELLS,) visible fraction per cell. Cells taken independent."""
+    p: (N_CELLS, N_SPEED) belief; frac: (N_CELLS,) visible fraction per cell. Cells taken independent.
+    detected_cells given (bayes filter): the masks are cells without a detection instead of hidden cells,
+    i.e. the summaries are P(an undetected car) near / far."""
     occ = np.clip(np.asarray(p).sum(axis=1), 0.0, 1.0)
     d = (np.arange(N_CELLS) + 0.5) * CELL_M
-    hid = np.asarray(frac) < 1.0
+    if detected_cells is None:
+        hid = np.asarray(frac) < 1.0
+    else:
+        hid = np.ones(N_CELLS, dtype=bool)
+        hid[list(detected_cells)] = False
 
     def p_any(mask):
         return float(1.0 - np.prod(1.0 - occ[mask])) if mask.any() else 0.0

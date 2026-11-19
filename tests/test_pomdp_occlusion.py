@@ -289,3 +289,24 @@ def test_density_level_drawn_per_seed_and_applied():
         assert env._pomdp.density_level == k                       # deterministic per seed
     assert set(seen) == {0, 1} and seen[0] == {3} and seen[1] == {20}
 
+
+
+def test_bayes_filter_missed_detection_update():
+    m = P.ApproachModel.kinematic()
+    f = np.zeros(P.N_CELLS)
+    f[3] = 1.0                                                    # cell 3 fully visible, no detection
+    v1, by = P.ApproachBelief(m, "grid"), P.ApproachBelief(m, "grid", filter="bayes", p_detect=0.7)
+    for b in (v1, by):
+        b.p[:] = 0.0
+        b.p[3, 2], b.p[5, 1] = 0.5, 0.4                           # cell 5 hidden (f = 0)
+        b.update([], f)
+    assert v1.p[3, 2] == 0.0                                      # v1: seen empty
+    assert np.isclose(by.p[3, 2], 0.5 * 0.3 / (1 - 0.5 * 0.7))    # Bayes: missed with prob 0.3
+    assert np.isclose(by.p[5, 1], 0.4) and np.isclose(v1.p[5, 1], 0.4)
+    by.update([(3 * P.CELL_M + 1.0, 6.0)], f)                     # a detection still makes its cell certain
+    assert by.p[3, 2] == 1.0 and by.p[3].sum() == 1.0
+    env, _, _ = scene(belief_filter="bayes", p_detect=0.7)
+    assert env._pomdp.belief.filter == "bayes" and env._pomdp.belief.p_detect == 0.7
+    env, _, _ = scene(belief_filter="bayes", p_detect=0.7, belief_p_detect=0.5)
+    assert env._pomdp.belief.p_detect == 0.5
+    assert scene()[0]._pomdp.belief.filter == "v1"                # default unchanged
