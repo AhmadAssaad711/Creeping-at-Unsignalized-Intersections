@@ -14,8 +14,9 @@ Geometry (intersection-v0, lane width 4 m; the ego drives o0 -> left -> o1, i.e.
   ``s > 2.05`` its corner lies inside the inner kerb of o1's right-turn lane (radius 7 around
   (-11, 11)), so it never covers drivable road.
 - **Sensor**: one point, the centre of the ego's front bumper (position + L/2 along the heading).
-  A vehicle is *detected* if its centre is within ``perception_distance`` (60 m, measured from the
-  ego centre exactly as in the MDP so the clear-view control has the same candidate set) and the
+  A vehicle is *detected* if its centre is within the sensor range (``sensor_range``, default
+  ``perception_distance`` = 60 m, measured from the ego centre exactly as in the MDP so the clear-view
+  control has the same candidate set; only the actor observation reads ``sensor_range``) and the
   segment sensor -> vehicle centre does not pass through the building's open interior (rays that
   touch or graze the building boundary are visible). 360 degrees; vehicles behind are kept.
 - **Conflict zone (CZ)**: the part of o1's through lane (y in [0, 4]) swept by the ego's footprint
@@ -208,6 +209,11 @@ def cell_visible_fraction(vis: Visibility, cz: ConflictZone) -> np.ndarray:
         pts = [(cz.x0 - (c * CELL_M + (k + 0.5) * CELL_M / SUBSAMPLES), APPROACH_Y) for k in range(SUBSAMPLES)]
         out[c] = np.mean([vis.visible(q) for q in pts])
     return out
+
+
+def sensor_range(cfg) -> float:
+    """Detection range of the actor observation (falls back to the MDP perception distance)."""
+    return float(cfg.sensor_range) if getattr(cfg, "sensor_range", None) else float(cfg.perception_distance)
 
 
 def visibility_features(vis: Visibility, cz: ConflictZone, horizon: float = 60.0) -> np.ndarray:
@@ -493,7 +499,7 @@ def deployable_observation(wrapper, st: PomdpState):
     if st.cz is None:
         st.cz = compute_conflict_zone(wrapper.env)
     rect = building_rect(cfg.occluder_setback) if cfg.occlusion else None
-    vis = Visibility(ego, cfg.perception_distance, rect)
+    vis = Visibility(ego, sensor_range(cfg), rect)
 
     tokens = np.zeros((cfg.vehicles_count, TOKEN_FEATURES), dtype=np.float32)
     c, s = math.cos(ego.heading), math.sin(ego.heading)
@@ -542,7 +548,7 @@ def deployable_observation(wrapper, st: PomdpState):
     if math.isfinite(obstacle_d):
         closing = max(float(ego.speed) - float(getattr(obstacle, "speed", 0.0)), 0.0)
         path_ttc = obstacle_d / max(closing, 1.0) if obstacle.speed < ego.speed + 1.0 else math.inf
-    center_ttc = centre_ttc_from(ego, detected, max_distance=cfg.perception_distance)
+    center_ttc = centre_ttc_from(ego, detected, max_distance=sensor_range(cfg))
     lane = ego.lane_index
     inside = str(lane[0]).startswith("ir")
     aux = np.asarray([

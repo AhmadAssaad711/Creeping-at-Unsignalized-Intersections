@@ -168,7 +168,7 @@ def test_rewards_and_trajectories_identical_across_observation_modes():
     rng = np.random.default_rng(1)
     actions = rng.uniform(-0.2, 0.6, size=(60, 1)).astype(np.float32)
     traces = []
-    for kw in (dict(), POMDP):
+    for kw in (dict(), POMDP, dict(POMDP, sensor_range=35.0)):
         env = make_continuous_env(replace(ContinuousRouteConfig(), **kw))
         env.reset(seed=410005)
         rows = []
@@ -180,8 +180,17 @@ def test_rewards_and_trajectories_identical_across_observation_modes():
             if done:
                 break
         traces.append(np.array(rows, dtype=float))
-    assert traces[0].shape == traces[1].shape
-    assert np.array_equal(traces[0], traces[1])
+    for other in traces[1:]:
+        assert traces[0].shape == other.shape
+        assert np.array_equal(traces[0], other)
+
+
+def test_sensor_range_limits_detection_only():
+    far = [(40.0, 0.0)]                                           # stopped car on o1, 40 m upstream of the CZ
+    _, obs60, _ = scene(ego_s=103.5, cars=far, occlusion=False)
+    env35, obs35, _ = scene(ego_s=103.5, cars=far, occlusion=False, sensor_range=35.0)
+    assert obs60[13] == 1.0 and obs35[13] == 0.0                  # slot 1 present at 60 m, empty at 35 m
+    assert not env35._pomdp.last["detections"]
 
 
 def test_clear_view_deployable_matches_mdp_except_privileged_features():

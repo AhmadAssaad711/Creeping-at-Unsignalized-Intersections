@@ -70,7 +70,7 @@ def _episode(env, seed, policy, cfg, trace: bool):
             truth = P.ground_truth_grid(env, cz).sum(axis=1)
             frac = last["cell_visible"]
             centre = np.array([(cz.x0 - (c + 0.5) * P.CELL_M, P.APPROACH_Y) for c in range(P.N_CELLS)])
-            in_range = np.linalg.norm(centre - np.asarray(ego.position), axis=1) <= cfg.perception_distance
+            in_range = np.linalg.norm(centre - np.asarray(ego.position), axis=1) <= P.sensor_range(cfg)
             region = np.where(~in_range, 2, np.where(frac < 1.0, 0, 1))      # 0 occluded, 1 visible, 2 out of range
             cal.append(np.stack([occ, np.minimum(truth, 1.0), region], axis=1))
             if trace:

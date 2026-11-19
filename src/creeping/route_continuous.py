@@ -80,6 +80,7 @@ class ContinuousRouteConfig:
     obs_mode: str = "mdp"
     occlusion: bool = False            # corner building between the ego road and approach o1
     occluder_setback: float = 3.0      # building setback from the lane edges [m]
+    sensor_range: float | None = None  # actor-observation detection range [m]; None = perception_distance (reward path unchanged)
     visibility_features: bool = False  # + 2 geometric visibility values of approach o1
     belief: str = "none"               # "none" | "grid" | "single": explicit belief over approach o1
     belief_in_obs: bool = False        # append the belief grid to the observation
@@ -607,6 +608,20 @@ def parse_overrides(items) -> dict:
             out[key] = int(value)
         elif isinstance(ref, float):
             out[key] = float(value)
+        elif ref is None:                    # optional field: infer none / bool / int / float, else text
+            low = value.lower()
+            if low in ("none", "null", ""):
+                out[key] = None
+            elif low in ("true", "false"):
+                out[key] = low == "true"
+            else:
+                try:
+                    out[key] = int(value)
+                except ValueError:
+                    try:
+                        out[key] = float(value)
+                    except ValueError:
+                        out[key] = value
         else:
             out[key] = value
     return out
