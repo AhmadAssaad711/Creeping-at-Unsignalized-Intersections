@@ -373,3 +373,14 @@ def test_track_presence_binary_and_oracle_state():
         env_or.step(brake)
     (tr,) = env_or._pomdp.tracks.values()
     assert tr["miss"] == 5 and np.allclose(tr["pos"], tr["veh"].position)   # oracle: true state, not coasted
+
+
+def test_commit_clear_blocks_braking_after_commitment():
+    brake = np.array([-1.0], dtype=np.float32)
+    env, _, cz = scene(ego_s=103.5, ego_v=5.0, occlusion=False, belief_in_obs=False, commit_clear_accel=1.0)
+    assert P.committed(103.5, 5.0, cz)                              # 2.1 m braking distance > 1.0 m to the zone
+    env.step(brake)
+    assert env.unwrapped.vehicle.speed > 5.0 and env.commit_clear_active == 1
+    env2, _, _ = scene(ego_s=90.0, ego_v=5.0, occlusion=False, belief_in_obs=False, commit_clear_accel=1.0)
+    env2.step(brake)                                                # far from the zone: braking allowed
+    assert env2.unwrapped.vehicle.speed < 5.0 and env2.commit_clear_active == 0

@@ -9,7 +9,7 @@ v2 changes what the actor can observe, so that the observation history carries s
 information that the current observation lacks. Then it tests whether a belief helps.
 
 Code: `src/creeping/route_continuous.py` and `src/creeping/pomdp.py`, options off by default;
-`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (19 pass).
+`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (20 pass).
 
 ## 1. Method (fixed before any v2 result)
 
@@ -502,3 +502,79 @@ the pre-commitment collisions?
   traffic and policy error, and the next lever is the policy (training), not the belief.
 
 Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_memceil/`.
+
+### 3.8 Formulation diagnosis: what the remaining collisions are (2026-11-20)
+
+The user's question was how creeping overcomes occlusion, and whether the POMDP formulation or the
+observation, not the reward, is now the limit. Four measurements, all descriptive and post hoc.
+
+**1. Sight distance is a function of the ego's position only** (static geometry). Medians from the
+belief-vs-creeping logs:
+
+| distance to conflict zone | 15–30 m | 10–15 m | 8–10 m | 6–8 m | 5–6 m | 4–5 m | 0–4 m |
+|---|---|---|---|---|---|---|---|
+| L1 visible stretch of o1 | 0 m | 1 m | 4 m | 8 m | 15 m | 27 m | **47–48 m** |
+| L2 visible stretch of o1 | 0 m | 1 m | 4 m | 8 m | 15 m | 22 m | **22–23 m** |
+
+- In L1, the corner is "opened" in the last 4–5 m before the zone. Creeping there, at a speed low
+  enough that commitment (braking distance v²/12) falls inside those metres, reveals 48 m before
+  committing.
+- In L2, the cap is the 35 m sensor range, not the building. Creeping past 5 m reveals nothing more,
+  so L2 is a range-limited sensor, not an occlusion. No policy and no belief over history can see the
+  25–45 m where a car that matters can be. Only the prior is informative there.
+
+**2. Belief timelines** (`belief_timeline.py`, figures in `~/agv-artifacts/pomdp_v2/belief_timeline/`).
+These are space-time maps of the grid belief over o1, with the visible boundary and the true cars.
+- Hidden cells stay near the prior (0.1–0.3 per 5 m cell). A car exists for the belief only from the
+  step it enters the visible stretch.
+- The grid ends at the conflict zone. An o1 car that has entered the intersection leaves the belief,
+  although it can still hit the ego. In L2 C2 s1 seed 480013, the collision partner was exactly
+  such a car: detected at commitment, already crossing.
+- The belief's commit risk falls to about 0 at commitment even with a hidden car 25–45 m away. The
+  reason is that `commit_now_window` assumes the ego clears the zone at full acceleration (3 m/s² to
+  9 m/s), while the policies cross at 1–5 m/s. The risk model is inconsistent with the behaviour it
+  is meant to judge.
+
+**3. Who the partners are.** Frozen C1 s1, L1, perfect detection, 1200 episodes over the confirm and
+d2diag seeds.
+- 31 collisions; at most 1 has the partner undetected at commitment.
+- About half the partners are o1 cars already inside the intersection (lane ir1). The rest come from
+  other streams (ir0, ir2, ir3), which the occlusion formulation does not model at all.
+- Belief-vs-creeping L2: across all 7 policies, 0–1 collisions per policy have the partner
+  undetected at commitment. The higher collision rate when a hidden car is present at commitment
+  reflects busy traffic, not a hidden partner.
+
+**4. Collision anatomy** (`collision_anatomy.py`, C1 s1, perfect detection, confirm seeds; 13 of 13
+replayed).
+- **In 13 of 13 collisions the ego is nearly stopped (0–1.9 m/s) when it is hit.**
+  - 11 are hit 1.0–2.4 m inside the conflict zone; 2 at the stop line by turning interior traffic.
+  - The ego committed at 1.6–6.5 m/s and then slowed. It braked actively in 6 of 13.
+- The partner was visible, 4–13 m away at commitment, at 2–9 m/s.
+- The failure is a stall in the path of visible traffic: the policy keeps "yielding" after it is
+  already inside the zone.
+
+**Diagnosis.** In L1, creeping has solved the static occlusion. The formulation now aims the
+POMDP machinery at a hidden variable (cars beyond the corner) that is no longer what causes
+collisions. What it misses:
+- (a) The observation has nothing relative to the conflict zone. There are distance to the
+  intersection entry and an "inside the intersection" flag, but nothing says "committed",
+  "inside the conflict zone" or "time to clear it", so yielding is still chosen inside the zone.
+- (b) The risk model's clearing profile is not the policy's.
+- (c) Conflicts with interior and other-stream traffic are outside the belief.
+- (d) L2's limit is sensor range, which neither creeping nor memory can address.
+
+**Pre-registered causal test (2026-11-20, before running): commit-and-clear.**
+- Diagnostic option `commit_clear_accel = 1.0`: between commitment and conflict-zone exit, the
+  commanded acceleration is at least +1 m/s². No braking once the ego cannot stop anyway.
+- Zero-shot with frozen C1 s1, fresh seeds 530000–530599, 600 paired episodes.
+- Arms: full, full_clear, bayes (D, bayes tokens), bayes_clear.
+- **Tests.** Collisions, exact McNemar, Holm over two, two-sided α = 0.05:
+  - (1) full vs full_clear;
+  - (2) bayes vs bayes_clear.
+- Timeouts, time and the rate of rear-ending a car ahead are reported.
+- **Reading.**
+  - A large drop in collisions confirms that the stall after commitment is the dominant failure.
+    The deployable fix is then in the observation (conflict-zone-relative ego state:
+    signed distance to entry/exit, committed flag, time to clear) plus training under the POMDP,
+    not in the belief.
+  - A null or a rise means the stall is a symptom: braking was avoiding something worse.

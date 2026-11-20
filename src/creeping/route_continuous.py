@@ -96,6 +96,8 @@ class ContinuousRouteConfig:
     track_hazard: float = 0.02         # "bayes": per-step prior probability that a track ends (vehicle left / spurious)
     track_presence: str = "soft"       # "soft": token presence = existence; "binary": 1 if existence > 0.5 else 0
     track_oracle_state: bool = False   # diagnostic: coasted tracks take the missed vehicle's true position/velocity
+    commit_clear_accel: float | None = None  # diagnostic: once committed (cannot stop before the conflict zone) and until
+                                             # the ego leaves it, the commanded acceleration is at least this [m/s2]
     memory_frames: int = 0             # Dm baseline: + memory_frames x 21 per-cell detection values of the previous steps
     belief_filter: str = "v1"          # "v1" (ideal sensing) | "bayes": missed-detection likelihood (1 - f*pd), renormalised per cell
     belief_p_detect: float | None = None  # detection probability assumed by the bayes filter; None = p_detect
@@ -263,6 +265,7 @@ class ContinuousRouteEnv(gym.Wrapper):
         self.prev_position = None
         self.prev_accel = 0.0
         self.steps = 0
+        self.commit_clear_active = 0
         self.seen_social: list = []
         self.stats = dict(progress=0.0, accel_sq=0.0, jerk_sq=0.0, zone_steps=0, zone_speed=0.0, stop_steps=0,
                           min_path_ttc=math.inf, min_center_ttc=math.inf, social_crashes=0, traffic_delay=0.0,
@@ -297,6 +300,21 @@ class ContinuousRouteEnv(gym.Wrapper):
             self._pomdp.density_level = self._density_level
         return self._observe()[0], info
 
+    def _commit_clear(self, a: float) -> float:
+        """Diagnostic shield: no braking below commit_clear_accel between commitment and conflict-zone exit."""
+        from creeping import pomdp as P
+
+        st = self._pomdp
+        if st is None or st.cz is None:
+            return a
+        s_now = P.ego_route_s(self.env)
+        v = float(self.env.unwrapped.vehicle.speed)
+        if s_now >= st.cz.s_exit or not (P.committed(s_now, v, st.cz) or s_now >= st.cz.s_entry):
+            return a
+        floor = 2.0 * (self.cfg.commit_clear_accel - self.cfg.accel_min) / (self.cfg.accel_max - self.cfg.accel_min) - 1.0
+        self.commit_clear_active += 1
+        return max(a, floor)
+
     def _apply_density_level(self, seed) -> None:
         """Variant A: draw this episode's traffic level from a seed-derived stream (the simulator RNG is untouched)."""
         self._density_level = None
@@ -310,6 +328,8 @@ class ContinuousRouteEnv(gym.Wrapper):
 
     def step(self, action):
         a = float(np.clip(np.asarray(action, dtype=np.float32).reshape(-1)[0], -1.0, 1.0))
+        if self.cfg.commit_clear_accel is not None:
+            a = self._commit_clear(a)
         _, _, terminated, truncated, info = self.env.step(np.asarray([a], dtype=np.float32))
         u = self.env.unwrapped
         ego = u.vehicle

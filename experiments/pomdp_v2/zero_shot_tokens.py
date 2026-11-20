@@ -67,6 +67,12 @@ ARMS.update({
     "D2_bayes_bin": dict(D2, track_tokens="bayes", track_presence="binary"),
     "D2_hold10_oracle": dict(D2, track_tokens="hold", track_hold_steps=10, track_oracle_state=True),
 })
+# commit-and-clear diagnostic (report section 3.8): no braking below +1 m/s2 between commitment and zone exit
+FULL = dict(D, p_detect=1.0)
+ARMS.update({
+    "full_clear": dict(FULL, commit_clear_accel=1.0),
+    "bayes_clear": dict(D, track_tokens="bayes", commit_clear_accel=1.0),
+})
 # memory ceiling (report section 3.7): tracks kept until the vehicle leaves sensor range + 20 m
 ARMS.update({
     "D2_holdinf": dict(D2, track_tokens="hold", track_hold_steps=10**6),
@@ -115,7 +121,7 @@ def summarize(out: Path):
     pairs += [("D2_hold4", "D2_hold10"), ("D2_bayes", "D2_bayes_bin"), ("D2_hold10", "D2_hold10_oracle"),
               ("D2_none", "D2_hold10"), ("D2_hold10_oracle", "full"),
               ("D2_hold10_oracle", "D2_holdinf_oracle"), ("D2_holdinf", "D2_holdinf_oracle"), ("D2_holdinf_oracle", "full"),
-              ("D2_hold4", "D2_holdinf")]
+              ("D2_hold4", "D2_holdinf"), ("full", "full_clear"), ("bayes", "bayes_clear"), ("none", "bayes_clear")]
     for a, b in pairs:
         if a not in eps or b not in eps:
             continue
