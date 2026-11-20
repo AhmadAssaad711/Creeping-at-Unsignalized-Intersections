@@ -599,6 +599,23 @@ collisions. What it misses:
   empty view means a clear road. Its creeping is not driven by what it cannot see. The anatomy is
   being re-run with the partner's first-detection time and whether the ego could still stop then.
 
+**First-detection timing, all 31 perfect-detection collisions** (re-run anatomy; "late reveal" = partner first
+detected < 1 s before commitment or when the ego could no longer stop):
+- **Only 3 of 31 are late reveals**: 500025, 500338 and 500379. The first two are exactly the seeds
+  plotted above, so the correction generalised from the two most occlusion-like cases.
+- In the other 28 the ego could still stop when it first detected the partner.
+  - Overall lead times before commitment were 1.2–8.8 s.
+  - o1-approach partners were seen 1.4–2.6 s before commitment, with the ego at 2.8–5.7 m/s.
+  - Interior partners were seen 1.2–7.2 s before.
+- **The balanced reading.**
+  - Occlusion late reveals: about 10 % of collisions.
+  - Decisions against traffic the policy had seen in time: about 90 %. These are accepting a gap in
+    front of a visible car, then stalling inside the zone.
+  - The phantom targets the first group directly. It may help the second only by slowing the
+    approach.
+  - The commit-and-clear test targets the stall in the second group.
+  - Neither result was used to change the pre-registered tests.
+
 ### 3.9 Observation fix: a phantom vehicle at the end of the visible stretch (pre-registered 2026-11-20, before running)
 
 **What it is.** Option `phantom_vehicle`: a virtual car token at the far end of o1's contiguous
