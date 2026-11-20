@@ -9,7 +9,7 @@ v2 changes what the actor can observe, so that the observation history carries s
 information that the current observation lacks. Then it tests whether a belief helps.
 
 Code: `src/creeping/route_continuous.py` and `src/creeping/pomdp.py`, options off by default;
-`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (22 pass).
+`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (23 pass).
 
 ## 1. Method (fixed before any v2 result)
 
@@ -743,3 +743,52 @@ training arm, not a zero-shot one.
     training was the best MDP ablation.
   - F safer but with many more timeouts: the worst-case phantom is too conservative, and a
     prior-calibrated phantom is the next step.
+
+### 3.11 Motion model for coasted tracks (pre-registered 2026-11-20, before running)
+
+**Why.** H5 (section 3.7) showed that constant-velocity (CV) coasting loses about half of what
+unlimited memory recovers under D2. Mechanism, measured on seeds 520000–520099
+(`track_error.py`, coasted tracks within 40 m of the ego), split by the true vehicle's lane:
+- **Approach:** the error is purely along-track and positive: the track runs ahead of the real car.
+  Median 1.1 m at 11–20 missed steps and 7.6 m at 21–40. 50–73 % of these cars braked by more than
+  1 m/s since their last detection. CV tells the policy that a yielding car has already gone by.
+- **Interior:** the median along-track error is about 0, but the tail goes both ways (p90 18–29 m).
+  Constant velocity on a curved lane drifts off it. After 2 s of misses, 20 % of these cars are more
+  than 3 m behind the track (braked) and 31 % more than 3 m ahead (pulled away from a stop).
+- Of 26 collision partners, 9 were coasted at commitment. In 3 the track was 7.6–10.5 m ahead of a
+  car that had slowed to 0–2 m/s.
+- **No point prediction fits.** On the same sample, constant deceleration of 0.5–3 m/s² trades ahead
+  errors for behind errors. The future of a car that may yield or go is bimodal.
+
+**Models** (option `track_motion`, deployable: the lane is the map-matched lane at the last detection):
+- `lane`: constant speed along that lane, straight on past its end. On calibration seeds it cuts the
+  interior error at 6–10 missed steps from a median of 1.4 m to 0.5 m (p90 8.5 → 4.5 m); the approach
+  is unchanged.
+- `bracket`: two lane-following tokens per coasted track:
+  - fast: +1 m/s², capped at 10 m/s;
+  - slow: −2 m/s², down to a stop.
+  The two accelerations were chosen on seeds 520000–520099 as the smallest pair covering ≥ 95 % of
+  approach and ≥ 80 % of interior true positions (±3 m) after 2 s of misses; CV covers 58 % and 49 %.
+  This is set-based prediction in the token form the attention already reads.
+
+**Test.** Frozen C1 s1 under D2_L1, unlimited hold (`track_hold_steps` 10⁶), fresh seeds
+**550000–550599**, 600 paired episodes.
+- Arms: D2_holdinf (CV), D2_holdinf_lane, D2_holdinf_bracket, D2_holdinf_oracle, full.
+- Collisions, exact McNemar, Holm over two, two-sided α = 0.05:
+  - **H6 (primary):** D2_holdinf vs D2_holdinf_bracket;
+  - **H7:** D2_holdinf vs D2_holdinf_lane.
+- Timeouts, time to arrive and success are reported for every arm. The bracket is expected to raise
+  timeouts, since the slow hypothesis keeps a stopped car on the road until the real car is
+  re-detected.
+
+**Reading, fixed now.**
+- H6 positive with timeouts within +3 points of CV: representing the yield-or-go uncertainty is the
+  deployable motion model, and the bracket joins the observation stack. Arm F has already been
+  pre-registered without it; any training arm with it is pre-registered separately.
+- H6 positive with a large timeout rise: the bracket's slow hypothesis is too conservative. Next is a
+  probability-weighted pair (presence split between the hypotheses).
+- H6 null: the remaining prediction loss is not along-lane timing. It is association or other effects
+  that zero-shot tokens cannot express.
+- H7 alone positive: curved-lane geometry was the loss.
+
+Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_motion/`.

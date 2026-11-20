@@ -96,6 +96,11 @@ class ContinuousRouteConfig:
     track_hazard: float = 0.02         # "bayes": per-step prior probability that a track ends (vehicle left / spurious)
     track_presence: str = "soft"       # "soft": token presence = existence; "binary": 1 if existence > 0.5 else 0
     track_oracle_state: bool = False   # diagnostic: coasted tracks take the missed vehicle's true position/velocity
+    track_motion: str = "cv"           # coasting: "cv" straight line | "lane" along the lane matched at the last detection |
+                                       # "bracket": two lane-following tokens, fast (+track_a_fast) and slow (-track_a_slow)
+    track_a_fast: float = 1.0          # "bracket": acceleration of the fast hypothesis [m/s2], capped at track_v_max
+    track_a_slow: float = 2.0          # "bracket": deceleration of the slow hypothesis (to a stop) [m/s2]
+    track_v_max: float = 10.0          # "bracket": speed cap of the fast hypothesis [m/s]
     cz_features: bool = False          # ego state relative to the o1 conflict zone (4 values, after the visibility features)
     phantom_vehicle: bool = False      # a virtual car token at the far end of o1's contiguous visible stretch
     phantom_speed: float = 9.0         # its speed toward the conflict zone [m/s]

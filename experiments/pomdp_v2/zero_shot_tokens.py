@@ -33,6 +33,11 @@ MEMORY CEILING (pre-registered 2026-11-20, before running; report section 3.7): 
 arms D2_none / D2_hold4 / D2_hold10_oracle / D2_holdinf / D2_holdinf_oracle / full. Tests (collisions, exact
 McNemar, Holm over two): H4 D2_hold10_oracle vs D2_holdinf_oracle; H5 D2_holdinf vs D2_holdinf_oracle.
 
+MOTION MODEL (pre-registered 2026-11-20, before running; report section 3.11): fresh seeds 550000-550599,
+arms D2_holdinf / D2_holdinf_lane / D2_holdinf_bracket / D2_holdinf_oracle / full. Bracket accelerations
+(+1 / -2 m/s2) chosen on the track errors of seeds 520000-520099. Tests (collisions, exact McNemar, Holm over
+two): H6 D2_holdinf vs D2_holdinf_bracket (primary); H7 D2_holdinf vs D2_holdinf_lane.
+
   python zero_shot_tokens.py summarize [--out ...]
 """
 from __future__ import annotations
@@ -85,6 +90,11 @@ ARMS.update({
     "D2_holdinf": dict(D2, track_tokens="hold", track_hold_steps=10**6),
     "D2_holdinf_oracle": dict(D2, track_tokens="hold", track_hold_steps=10**6, track_oracle_state=True),
 })
+# motion model (report section 3.11): lane-following coasting, and a fast / slow two-token bracket
+ARMS.update({
+    "D2_holdinf_lane": dict(ARMS["D2_holdinf"], track_motion="lane"),
+    "D2_holdinf_bracket": dict(ARMS["D2_holdinf"], track_motion="bracket"),
+})
 
 
 def _one(args):
@@ -129,7 +139,9 @@ def summarize(out: Path):
               ("D2_none", "D2_hold10"), ("D2_hold10_oracle", "full"),
               ("D2_hold10_oracle", "D2_holdinf_oracle"), ("D2_holdinf", "D2_holdinf_oracle"), ("D2_holdinf_oracle", "full"),
               ("D2_hold4", "D2_holdinf"), ("full", "full_clear"), ("bayes", "bayes_clear"), ("none", "bayes_clear"),
-              ("full", "full_phantom"), ("bayes", "bayes_phantom"), ("none", "bayes_phantom"), ("L2_full", "L2_full_phantom")]
+              ("full", "full_phantom"), ("bayes", "bayes_phantom"), ("none", "bayes_phantom"), ("L2_full", "L2_full_phantom"),
+              ("D2_holdinf", "D2_holdinf_bracket"), ("D2_holdinf", "D2_holdinf_lane"), ("D2_holdinf_lane", "D2_holdinf_bracket"),
+              ("D2_holdinf_bracket", "D2_holdinf_oracle"), ("D2_holdinf_bracket", "full")]
     for a, b in pairs:
         if a not in eps or b not in eps:
             continue

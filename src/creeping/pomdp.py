@@ -62,6 +62,11 @@ Coasted tracks with presence > 0.5 also enter the path-obstacle and centre-TTC a
 ``track_presence="binary"`` shows kept tracks with presence 1 (existence > 0.5) instead of the soft value;
 ``track_oracle_state`` (diagnostic only, not deployable) moves coasted tracks to the missed vehicle's true
 state, isolating the prediction error of constant-velocity coasting from the existence logic.
+``track_motion`` sets the coasting model: "cv" (straight line, default); "lane" (constant speed along the lane
+the vehicle was map-matched to at its last detection, straight on past the lane's end); "bracket" (two
+lane-following tokens per coasted track, a fast hypothesis accelerating at ``track_a_fast`` up to
+``track_v_max`` and a slow one braking at ``track_a_slow`` to a stop: "the car is somewhere in here", for a
+car that may be yielding or pulling away). The track's own position (visibility, dropping) is the "lane" point.
 Association uses the simulator's vehicle identity (ideal data association; the detections themselves
 are the actor's).
 """
@@ -752,9 +757,12 @@ def update_tracks(st, cfg, detected, vis: Visibility, ego_pos) -> list:
     pd_b = cfg.belief_p_detect if cfg.belief_p_detect is not None else cfg.p_detect
     det_ids = {id(v) for v in detected}
     for v in detected:
-        st.tracks[id(v)] = dict(pos=np.asarray(v.position, dtype=float).copy(), vel=np.asarray(v.velocity, dtype=float).copy(),
+        pos = np.asarray(v.position, dtype=float).copy()
+        lane = getattr(v, "lane", None)
+        s0, lat0 = lane.local_coordinates(pos) if lane is not None else (0.0, 0.0)
+        st.tracks[id(v)] = dict(pos=pos, vel=np.asarray(v.velocity, dtype=float).copy(),
                                 heading=float(v.heading), speed=float(v.speed), L=float(v.LENGTH), W=float(v.WIDTH),
-                                r=1.0, miss=0, veh=v)
+                                r=1.0, miss=0, veh=v, pos0=pos.copy(), lane=lane, s0=float(s0), lat0=float(lat0), t=0.0)
     oracle = bool(getattr(cfg, "track_oracle_state", False))
     binary = getattr(cfg, "track_presence", "soft") == "binary"
     alive = {id(v) for v in getattr(st, "road_vehicles", [])} if oracle else set()
@@ -771,7 +779,12 @@ def update_tracks(st, cfg, detected, vis: Visibility, ego_pos) -> list:
             tr.update(pos=np.asarray(v.position, dtype=float).copy(), vel=np.asarray(v.velocity, dtype=float).copy(),
                       heading=float(v.heading), speed=float(v.speed))
         else:
-            tr["pos"] = tr["pos"] + tr["vel"] * dt
+            tr["t"] = tr.get("t", 0.0) + dt
+            if getattr(cfg, "track_motion", "cv") == "cv":
+                tr["pos"] = tr["pos"] + tr["vel"] * dt
+            else:
+                tr["pos"], h = _along_lane(tr, tr["speed"] * tr["t"])
+                tr["vel"], tr["heading"] = tr["speed"] * np.array([math.cos(h), math.sin(h)]), float(h)
         tr["miss"] += 1
         if mode == "hold":
             keep = tr["miss"] <= cfg.track_hold_steps
@@ -790,11 +803,48 @@ def update_tracks(st, cfg, detected, vis: Visibility, ego_pos) -> list:
         if not keep or np.linalg.norm(tr["pos"] - ego_pos) > sensor_range(cfg) + 20.0:
             del st.tracks[vid]
             continue
-        c = CoastedVehicle(tr)
-        if binary:
-            c.existence = 1.0 if c.existence > 0.5 else 0.0
-        out.append(c)
+        hyps = [CoastedVehicle(tr)]
+        if getattr(cfg, "track_motion", "cv") == "bracket" and not oracle:
+            hyps = [_hypothesis(tr, d, v) for d, v in _bracket(tr["speed"], tr["t"], cfg)]
+        for c in hyps:
+            if binary:
+                c.existence = 1.0 if c.existence > 0.5 else 0.0
+            out.append(c)
     return out
+
+
+def _along_lane(tr: dict, d: float):
+    """Position and heading after travelling d metres along the track's map-matched lane from its last detection."""
+    lane = tr.get("lane")
+    if lane is None:
+        h = tr["heading"]
+        return tr["pos0"] + d * np.array([math.cos(h), math.sin(h)]), h
+    s = tr["s0"] + d
+    if s <= lane.length:
+        return np.asarray(lane.position(s, tr["lat0"]), dtype=float), float(lane.heading_at(s))
+    h = float(lane.heading_at(lane.length))
+    end = np.asarray(lane.position(lane.length, tr["lat0"]), dtype=float)
+    return end + (s - lane.length) * np.array([math.cos(h), math.sin(h)]), h
+
+
+def _bracket(v0: float, t: float, cfg):
+    """(distance, speed) after t seconds for the fast and the slow hypothesis, from speed v0."""
+    af, as_, vmax = float(cfg.track_a_fast), float(cfg.track_a_slow), float(cfg.track_v_max)
+    if v0 >= vmax or af <= 0.0:
+        fast = (v0 * t, v0)
+    else:
+        t1 = (vmax - v0) / af
+        fast = ((v0 * t + 0.5 * af * t * t, v0 + af * t) if t <= t1 else
+                (v0 * t1 + 0.5 * af * t1 * t1 + vmax * (t - t1), vmax))
+    ts = min(t, v0 / as_) if as_ > 0.0 else t
+    slow = (v0 * ts - 0.5 * as_ * ts * ts, max(v0 - as_ * t, 0.0) if as_ > 0.0 else v0)
+    return [fast, slow]
+
+
+def _hypothesis(tr: dict, d: float, speed: float) -> "CoastedVehicle":
+    pos, h = _along_lane(tr, d)
+    c = CoastedVehicle(dict(tr, pos=pos, heading=h, speed=speed, vel=speed * np.array([math.cos(h), math.sin(h)])))
+    return c
 
 
 def belief_summary(p: np.ndarray, frac: np.ndarray, risk: float, detected_cells=None) -> np.ndarray:

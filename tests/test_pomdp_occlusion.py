@@ -375,6 +375,29 @@ def test_track_presence_binary_and_oracle_state():
     assert tr["miss"] == 5 and np.allclose(tr["pos"], tr["veh"].position)   # oracle: true state, not coasted
 
 
+def test_track_motion_lane_and_bracket():
+    brake = np.array([-1.0], dtype=np.float32)
+    kw = dict(ego_s=103.5, cars=[(30.0, 6.0)], occlusion=False, belief_in_obs=False, p_detect=0.7,
+              track_tokens="hold", track_hold_steps=10)
+    env_l, _, _ = scene(track_motion="lane", **kw)
+    env_b, _, _ = scene(track_motion="bracket", **kw)
+    for e in (env_l, env_b):
+        e._pomdp.rng = np.random.default_rng(0)
+        while e._pomdp.last["detections"] == []:
+            e.step(brake)
+        e._pomdp.rng = _AlwaysMiss()
+    for _ in range(4):
+        o_l, o_b = env_l.step(brake)[0], env_b.step(brake)[0]
+    (tr,) = env_l._pomdp.tracks.values()
+    assert tr["miss"] == 4 and np.allclose(tr["pos"], tr["pos0"] + tr["speed"] * tr["t"] * np.array([1.0, 0.0]), atol=1e-6)
+    assert o_l[13] == 1.0 and o_l[26] == 0.0                      # lane: one token (o1 is straight: same as cv)
+    assert o_b[13] == 1.0 and o_b[26] == 1.0                      # bracket: fast and slow token
+    (fd, fv), (sd, sv) = P._bracket(8.0, 3.0, env_b.cfg)           # +1 m/s2 to 10 m/s after 2 s; -2 m/s2
+    assert np.isclose(fd, 16.0 + 2.0 + 10.0) and fv == 10.0 and np.isclose(sd, 24.0 - 9.0) and np.isclose(sv, 2.0)
+    (_, _), (sd2, sv2) = P._bracket(4.0, 3.0, env_b.cfg)           # stops after 2 s, 4 m
+    assert np.isclose(sd2, 4.0) and sv2 == 0.0
+
+
 def test_commit_clear_blocks_braking_after_commitment():
     brake = np.array([-1.0], dtype=np.float32)
     env, _, cz = scene(ego_s=103.5, ego_v=5.0, occlusion=False, belief_in_obs=False, commit_clear_accel=1.0)
