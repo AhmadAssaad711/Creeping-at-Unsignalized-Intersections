@@ -29,6 +29,10 @@ arms D2_none / D2_hold4 / D2_hold10 / D2_bayes / D2_bayes_bin / D2_hold10_oracle
 exact McNemar, Holm over three, two-sided alpha 0.05): H1 duration D2_hold4 vs D2_hold10; H2 presence
 magnitude D2_bayes vs D2_bayes_bin; H3 prediction error D2_hold10 vs D2_hold10_oracle.
 
+MEMORY CEILING (pre-registered 2026-11-20, before running; report section 3.7): fresh seeds 520000-520599,
+arms D2_none / D2_hold4 / D2_hold10_oracle / D2_holdinf / D2_holdinf_oracle / full. Tests (collisions, exact
+McNemar, Holm over two): H4 D2_hold10_oracle vs D2_holdinf_oracle; H5 D2_holdinf vs D2_holdinf_oracle.
+
   python zero_shot_tokens.py summarize [--out ...]
 """
 from __future__ import annotations
@@ -62,6 +66,11 @@ ARMS.update({
     "D2_hold10": dict(D2, track_tokens="hold", track_hold_steps=10),
     "D2_bayes_bin": dict(D2, track_tokens="bayes", track_presence="binary"),
     "D2_hold10_oracle": dict(D2, track_tokens="hold", track_hold_steps=10, track_oracle_state=True),
+})
+# memory ceiling (report section 3.7): tracks kept until the vehicle leaves sensor range + 20 m
+ARMS.update({
+    "D2_holdinf": dict(D2, track_tokens="hold", track_hold_steps=10**6),
+    "D2_holdinf_oracle": dict(D2, track_tokens="hold", track_hold_steps=10**6, track_oracle_state=True),
 })
 
 
@@ -104,7 +113,9 @@ def summarize(out: Path):
     pairs = [("none", "bayes"), ("none", "hold4"), ("none", "hold15"), ("hold4", "bayes"), ("bayes", "full"), ("none", "full")]
     pairs += [(f"D2_{a}", f"D2_{b}") for a, b in pairs[:4]] + [("D2_bayes", "full"), ("D2_none", "full")]
     pairs += [("D2_hold4", "D2_hold10"), ("D2_bayes", "D2_bayes_bin"), ("D2_hold10", "D2_hold10_oracle"),
-              ("D2_none", "D2_hold10"), ("D2_hold10_oracle", "full")]
+              ("D2_none", "D2_hold10"), ("D2_hold10_oracle", "full"),
+              ("D2_hold10_oracle", "D2_holdinf_oracle"), ("D2_holdinf", "D2_holdinf_oracle"), ("D2_holdinf_oracle", "full"),
+              ("D2_hold4", "D2_holdinf")]
     for a, b in pairs:
         if a not in eps or b not in eps:
             continue

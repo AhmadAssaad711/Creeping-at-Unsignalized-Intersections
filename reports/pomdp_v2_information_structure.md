@@ -408,3 +408,97 @@ each isolated by one change. All arms use the frozen C1 s1 under D2_L1, with no 
 - **Code.** New options `track_presence` ("soft" | "binary") and `track_oracle_state`, both off by
   default; 19 tests.
 - Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_d2diag/`.
+
+**Results (2026-11-20):** 600 paired episodes per arm, seeds 510000–510599.
+
+| arm | S / C / T % | time to arrive (s) |
+|---|---|---|
+| D2_none | 86.8 / 9.2 / 4.0 | 14.25 |
+| D2_hold4 | 89.5 / 6.0 / 4.5 | 14.70 |
+| D2_hold10 | 87.5 / 5.7 / 6.8 | 15.00 |
+| D2_bayes | 87.3 / 8.0 / 4.7 | 14.51 |
+| D2_bayes_bin | 88.3 / 7.2 / 4.5 | 14.70 |
+| D2_hold10_oracle | 90.0 / 5.0 / 5.0 | 14.86 |
+| full (p_detect 1) | 88.3 / 3.0 / 8.7 | 14.97 |
+
+| test | collisions, discordant | p (exact) | timeouts, discordant | time (s) |
+|---|---|---|---|---|
+| H1: D2_hold4 vs D2_hold10 | 18 : 16 | 0.86 | 11 : 25, p 0.029 | +0.33 ± 0.07 |
+| H2: D2_bayes vs D2_bayes_bin | 22 : 17 | 0.52 | 13 : 12 | +0.20 ± 0.05 |
+| H3: D2_hold10 vs D2_hold10_oracle | 11 : 7 | 0.48 | 18 : 7, p 0.043 | −0.18 ± 0.05 |
+| D2_none vs D2_hold4 (replication of 3.4) | 35 : 16 | 0.011 | 15 : 18 | +0.42 ± 0.09 |
+| D2_hold10_oracle vs full | 21 : 9 | 0.043 | 7 : 29, p 0.0003 | +0.16 ± 0.05 |
+
+- **All three hypotheses fail on collisions** (Holm: none significant).
+  - Longer memory, binary presence and even perfect track prediction leave collisions at 5–7 %.
+  - This is a clean negative result. Within the frozen policy, the token memory already delivers
+    what perfect tracking of previously-seen cars can deliver.
+- **Secondary effects, on time only:**
+  - Longer holds raise timeouts (H1, p = 0.029).
+  - Perfect prediction lowers them (H3, p = 0.043, −0.18 s). Coasting error makes phantom cars that
+    block the ego; it does not cause crashes.
+- **The hold4 effect replicates** on a third seed set (9.2 → 6.0 %, p = 0.011).
+- **Bayes vs hold4 under D2:** bayes is worse in all three seed sets (point estimates 7.5/5.5,
+  9.0/7.5, 8.0/6.0 %). Neither duration nor binarisation explains it. It stays an open,
+  unexplained difference.
+- **What remains.** The remaining gap (oracle tracks 5.0 % vs full 3.0 %, p = 0.043) is, by the
+  pre-registered reading, cars the actor never detected. A collision-attribution replay follows
+  (`attribute_collisions.py`, post hoc).
+
+**Collision attribution (post hoc, 2026-11-20; `attribute_collisions.py`).** The collision episodes of
+each arm were replayed; all 221 + 91 collisions were reproduced. The partner's status is classified at
+the commitment step.
+
+| arm | collisions | detected | tracked, shown | tracked, masked | track dropped | never detected, in view | before commitment (ir lanes) |
+|---|---|---|---|---|---|---|---|
+| D2_none | 55 | 20 | – | – | 24 | 4 | 7 |
+| D2_hold4 | 36 | 13 | 2 | – | 16 | 1 | 4 |
+| D2_hold10 | 34 | 16 | 6 | – | 5 | 3 | 4 |
+| D2_hold10_oracle | 30 | 14 | 4 | – | 5 | 3 | 4 |
+| D2_bayes | 48 | 18 | 5 | 18 | 0 | 2 | 5 |
+| D2_bayes_bin | 43 | 19 | 6 | 11 | 0 | 1 | 5 + 1 out of view |
+| full | 18 | 18 | – | – | – | – | 0 |
+
+The median missed-run length at commitment is 9–19 steps (1.8–3.8 s) for dropped and masked tracks,
+against 2–6 steps for shown tracks.
+
+- **The pre-registered reading of the remaining gap was wrong.** Cars never detected explain only 1–4
+  collisions per arm. The gap has three other components:
+  1. **Policy floor.** 13–20 collisions per arm have the partner *detected* at commitment, the same
+     as full (18). This is the MDP policy's own error rate, not an information problem.
+  2. **Long bursts.** These are tracks dropped (hold) or masked (bayes) during a burst longer than
+     the memory. Under bayes, 18 of 48 collisions are tracks the filter kept but masked at existence
+     ≤ 0.5, with a median of 9 missed steps. This confirms descriptively the explanation in section
+     3.4, so bayes fails under D2 on duration. hold10 still drops 5, at a median of 19 steps.
+  3. **Pre-commitment collisions** with vehicles already inside the intersection (internal lanes ir0
+     and ir3, mostly turning traffic), while the ego creeps. There are 4–7 per D2 arm and none under
+     full: in-view cars that are missed while the ego creeps near their path.
+- **Why H1 failed.** hold10 cuts dropped tracks 16 → 5 and adds shown-but-collided (2 → 6) and detected
+  (13 → 16) cases. With N = 600, the net change is zero.
+- These counts are descriptive and post hoc; the experiment in section 3.7 tests them.
+
+### 3.7 Memory ceiling under D2 (pre-registered 2026-11-20, before running)
+
+**Question.** Does memory without a time limit close the gap to full, apart from the policy floor and
+the pre-commitment collisions?
+
+**Arms.** Frozen C1 s1 under D2_L1, fresh seeds **520000–520599**, 600 paired episodes.
+- D2_none, D2_hold4 and D2_hold10_oracle.
+- `D2_holdinf`: tracks kept until the vehicle is beyond sensor range + 20 m, constant-velocity coasting.
+- `D2_holdinf_oracle`: the same, at the true state.
+- full, as the reference.
+
+**Tests.** Collisions, exact McNemar, Holm over two tests, two-sided α = 0.05.
+- **H4, memory length at perfect prediction:** D2_hold10_oracle vs D2_holdinf_oracle.
+- **H5, prediction at long horizons:** D2_holdinf vs D2_holdinf_oracle, on collisions. Timeouts are
+  reported with it: phantom cars from coasting are expected to raise timeouts, as hold15 did.
+
+**Interpretation, fixed before the data.**
+- H4 positive: long bursts are a real part of the gap, so the deployable target is long memory plus
+  good prediction.
+- If H4 is positive, H5 says how much prediction quality matters. H5 positive or timeouts much
+  higher means a motion model is needed (lane-following / IDM-aware track prediction).
+- H4 null: the memory ceiling is reached at 2 s. The rest of the D2 gap is pre-commitment interior
+  traffic and policy error, and the next lever is the policy (training), not the belief.
+
+Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_memceil/`.
