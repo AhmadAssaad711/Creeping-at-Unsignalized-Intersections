@@ -73,6 +73,13 @@ ARMS.update({
     "full_clear": dict(FULL, commit_clear_accel=1.0),
     "bayes_clear": dict(D, track_tokens="bayes", commit_clear_accel=1.0),
 })
+# phantom vehicle at the visible end of o1 (report section 3.9)
+ARMS.update({
+    "full_phantom": dict(FULL, phantom_vehicle=True),
+    "bayes_phantom": dict(D, track_tokens="bayes", phantom_vehicle=True),
+    "L2_full": dict(FULL, sensor_range=35.0),
+    "L2_full_phantom": dict(FULL, sensor_range=35.0, phantom_vehicle=True),
+})
 # memory ceiling (report section 3.7): tracks kept until the vehicle leaves sensor range + 20 m
 ARMS.update({
     "D2_holdinf": dict(D2, track_tokens="hold", track_hold_steps=10**6),
@@ -121,7 +128,8 @@ def summarize(out: Path):
     pairs += [("D2_hold4", "D2_hold10"), ("D2_bayes", "D2_bayes_bin"), ("D2_hold10", "D2_hold10_oracle"),
               ("D2_none", "D2_hold10"), ("D2_hold10_oracle", "full"),
               ("D2_hold10_oracle", "D2_holdinf_oracle"), ("D2_holdinf", "D2_holdinf_oracle"), ("D2_holdinf_oracle", "full"),
-              ("D2_hold4", "D2_holdinf"), ("full", "full_clear"), ("bayes", "bayes_clear"), ("none", "bayes_clear")]
+              ("D2_hold4", "D2_holdinf"), ("full", "full_clear"), ("bayes", "bayes_clear"), ("none", "bayes_clear"),
+              ("full", "full_phantom"), ("bayes", "bayes_phantom"), ("none", "bayes_phantom"), ("L2_full", "L2_full_phantom")]
     for a, b in pairs:
         if a not in eps or b not in eps:
             continue

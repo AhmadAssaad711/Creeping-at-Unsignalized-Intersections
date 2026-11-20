@@ -96,6 +96,9 @@ class ContinuousRouteConfig:
     track_hazard: float = 0.02         # "bayes": per-step prior probability that a track ends (vehicle left / spurious)
     track_presence: str = "soft"       # "soft": token presence = existence; "binary": 1 if existence > 0.5 else 0
     track_oracle_state: bool = False   # diagnostic: coasted tracks take the missed vehicle's true position/velocity
+    phantom_vehicle: bool = False      # a virtual car token at the far end of o1's contiguous visible stretch
+    phantom_speed: float = 9.0         # its speed toward the conflict zone [m/s]
+    phantom_max_d: float = 45.0        # no phantom once the visible stretch reaches this far [m]
     commit_clear_accel: float | None = None  # diagnostic: once committed (cannot stop before the conflict zone) and until
                                              # the ego leaves it, the commanded acceleration is at least this [m/s2]
     memory_frames: int = 0             # Dm baseline: + memory_frames x 21 per-cell detection values of the previous steps

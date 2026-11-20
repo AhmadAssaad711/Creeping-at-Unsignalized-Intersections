@@ -607,7 +607,14 @@ def deployable_observation(wrapper, st: PomdpState):
     order = list(np.argsort(dists, kind="stable"))[: cfg.vehicles_count - 1]
     cdist = [float(np.linalg.norm(c.position - ego_pos)) for c in coasted]
     corder = list(np.argsort(cdist, kind="stable"))[: max(cfg.vehicles_count - 1 - len(order), 0)]
-    rows_v = [(detected[i], dists[i], 1.0) for i in order] + [(coasted[i], cdist[i], coasted[i].existence) for i in corder]
+    phantom = make_phantom(cfg, vis, st.cz) if getattr(cfg, "phantom_vehicle", False) else None
+    if phantom is not None and len(order) >= cfg.vehicles_count - 1:
+        order = order[:-1]                                     # the phantom takes the last slot
+    rows_v = [(detected[i], dists[i], 1.0) for i in order]
+    if phantom is not None:
+        rows_v.append((phantom, float(np.linalg.norm(phantom.position - ego_pos)), 1.0))
+    corder = corder[: max(cfg.vehicles_count - 1 - len(rows_v), 0)]
+    rows_v += [(coasted[i], cdist[i], coasted[i].existence) for i in corder]
     speeds = {}
     for row, (v, dist, presence) in enumerate(rows_v, start=1):
         rel = rot @ (np.asarray(v.position, dtype=float) - ego_pos)
@@ -634,6 +641,9 @@ def deployable_observation(wrapper, st: PomdpState):
 
     sure = [c for c in coasted if c.existence > 0.5]
     shown = [detected[i] for i in order] + [coasted[i] for i in corder if coasted[i].existence > 0.5]
+    if phantom is not None:
+        sure = sure + [phantom]
+        shown = shown + [phantom]
     obstacle_d, obstacle = path_obstacle(ego, shown, ego_ds, ego_path, ego_head)
     path_ttc = math.inf
     if math.isfinite(obstacle_d):
@@ -698,6 +708,27 @@ def _missed(st, cfg, v, p_det: float) -> bool:
     m = bool(st.rng.random() < p_miss)
     st.missed[id(v)] = m
     return m
+
+
+class PhantomVehicle:
+    """A virtual car just beyond the visible end of o1, driving toward the conflict zone: "could be a car here"."""
+    crashed = False
+    action: dict = {}
+    LENGTH, WIDTH = 5.0, 2.0
+    existence = 1.0
+
+    def __init__(self, d: float, cz: "ConflictZone", speed: float):
+        self.position = np.array([cz.x0 - d, APPROACH_Y], dtype=float)
+        self.velocity = np.array([speed, 0.0], dtype=float)
+        self.heading, self.speed = 0.0, float(speed)
+
+
+def make_phantom(cfg, vis: Visibility, cz: "ConflictZone"):
+    """Phantom at the far end of the contiguous visible stretch of o1 (centre half a car length beyond it)."""
+    contiguous = float(visibility_features(vis, cz)[0] * 60.0)
+    if contiguous >= cfg.phantom_max_d:
+        return None
+    return PhantomVehicle(contiguous + PhantomVehicle.LENGTH / 2, cz, cfg.phantom_speed)
 
 
 class CoastedVehicle:

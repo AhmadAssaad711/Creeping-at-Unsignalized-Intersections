@@ -9,7 +9,7 @@ v2 changes what the actor can observe, so that the observation history carries s
 information that the current observation lacks. Then it tests whether a belief helps.
 
 Code: `src/creeping/route_continuous.py` and `src/creeping/pomdp.py`, options off by default;
-`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (20 pass).
+`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (21 pass).
 
 ## 1. Method (fixed before any v2 result)
 
@@ -552,6 +552,12 @@ replayed).
 - The partner was visible, 4–13 m away at commitment, at 2–9 m/s.
 - The failure is a stall in the path of visible traffic: the policy keeps "yielding" after it is
   already inside the zone.
+- **Second seed set** (d2diag `full`, 18 of 18 replayed). All 31 collisions together:
+  - 27 have the ego at ≤ 2 m/s when hit;
+  - 29 happen inside the conflict zone;
+  - 16 braked after commitment.
+  - Partners: 15 interior, 8 o1 approach, 6 from the ego's own approach (o0 → ir0, which rear-end
+    an ego stopped in the intersection 3–10 s after commitment), 2 at the stop line.
 
 **Diagnosis.** In L1, creeping has solved the static occlusion. The formulation now aims the
 POMDP machinery at a hidden variable (cars beyond the corner) that is no longer what causes
@@ -578,3 +584,49 @@ collisions. What it misses:
     signed distance to entry/exit, committed flag, time to clear) plus training under the POMDP,
     not in the belief.
   - A null or a rise means the stall is a symptom: braking was avoiding something worse.
+
+**Correction, same day: the belief timelines of C1 s1 in L1 change the reading above.**
+- Seeds 500338 and 500025 are collisions counted as "partner detected at commitment".
+- In both, the ego slows to about 6 m/s, then *accelerates* to 8+ m/s through the blind stretch,
+  where 0–8 m of o1 is visible.
+- The partner appears 2.5 m from the zone only 0.4–0.6 s before commitment. The ego brakes too
+  late and stalls inside the zone.
+- In the success seed 500001, the ego instead crawls at 3.5 m/s through the opening and commits with
+  48 m visible.
+- So "detected at commitment" hides late reveals. The stall is mostly the *consequence* of a late
+  reveal, not a separate failure.
+- The underlying formulation flaw: the policy was trained as an MDP with no occlusion, so to it an
+  empty view means a clear road. Its creeping is not driven by what it cannot see. The anatomy is
+  being re-run with the partner's first-detection time and whether the ego could still stop then.
+
+### 3.9 Observation fix: a phantom vehicle at the end of the visible stretch (pre-registered 2026-11-20, before running)
+
+**What it is.** Option `phantom_vehicle`: a virtual car token at the far end of o1's contiguous
+visible stretch.
+- Its centre is half a car length beyond the visible end. It drives toward the conflict zone at
+  `phantom_speed` = 9 m/s, with presence 1.
+- It also enters the path-obstacle and centre-TTC aux features.
+- It is absent once the visible stretch reaches `phantom_max_d` = 45 m.
+- It encodes "a car could be here" in the token form the pretrained attention already reads. That is
+  the standard worst-case-agent treatment of occlusion.
+- It needs no new weights. In L1 it disappears once the corner is fully open (48 m).
+
+**Smoke check (not evidence).** On seeds 500338 and 500025, both collisions without the phantom,
+frozen C1 s1 with the phantom slows to 2.4 m/s at the corner, lets the hidden car pass, and commits
+with 48 m visible. Both seeds succeed.
+
+**Test.** Frozen C1 s1, fresh seeds 540000–540599, 600 paired episodes.
+- Arms: full, full_phantom; bayes, bayes_phantom (D, p_detect 0.7); and L2_full, L2_full_phantom
+  (sensor range 35 m).
+- Primary: collisions, full vs full_phantom, exact McNemar, two-sided α = 0.05.
+- Secondary: bayes vs bayes_phantom on collisions.
+- L2: descriptive. With the range cap at 23 m the phantom never leaves, so timeouts are expected to
+  rise. That would show that L2 needs a risk-calibrated phantom (speed or presence from the prior),
+  not a worst-case one.
+- Reported for all arms: timeouts, time to arrive, creep-zone speed, visibility at commitment.
+- **Reading.**
+  - Fewer collisions at a moderate time cost: the observation, not the reward, was the missing
+    piece. The next step is training under the POMDP with the phantom (and tokens), so the policy
+    can also learn when the phantom is not worth waiting for.
+  - A null, or many timeouts: a worst-case phantom is too conservative for this policy. Then test
+    risk-calibrated phantoms.

@@ -384,3 +384,14 @@ def test_commit_clear_blocks_braking_after_commitment():
     env2, _, _ = scene(ego_s=90.0, ego_v=5.0, occlusion=False, belief_in_obs=False, commit_clear_accel=1.0)
     env2.step(brake)                                                # far from the zone: braking allowed
     assert env2.unwrapped.vehicle.speed < 5.0 and env2.commit_clear_active == 0
+
+
+def test_phantom_vehicle_at_visible_end():
+    env, obs, cz = scene(ego_s=96.0, occlusion=True, belief_in_obs=False, phantom_vehicle=True)
+    st = env._pomdp
+    contiguous = st.last["vis_contiguous_m"]
+    assert contiguous < 45.0 and obs[13] == 1.0                       # empty road, corner hides o1: phantom in row 1
+    ph = P.make_phantom(env.cfg, P.Visibility(env.unwrapped.vehicle, P.sensor_range(env.cfg), P.static_occluders(env.cfg)), cz)
+    assert np.isclose(cz.x0 - ph.position[0], contiguous + 2.5) and ph.velocity[0] > 0
+    _, obs_open, _ = scene(ego_s=96.0, occlusion=False, belief_in_obs=False, phantom_vehicle=True)
+    assert obs_open[13] == 0.0                                        # nothing hidden within 45 m: no phantom
