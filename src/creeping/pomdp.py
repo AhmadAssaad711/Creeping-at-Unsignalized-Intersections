@@ -672,6 +672,8 @@ def deployable_observation(wrapper, st: PomdpState):
     if cfg.visibility_features:
         parts.append(vfeat)
     s_now = ego_route_s(wrapper.env)
+    if getattr(cfg, "cz_features", False):
+        parts.append(conflict_zone_features(s_now, float(ego.speed), st.cz, float(ego.LENGTH), cfg))
     log = dict(vis_contiguous_m=float(vfeat[0] * 60.0), vis_fraction=float(vfeat[1]), cell_visible=frac,
                detections=dets, detected_ids={id(v) for v in detected}, in_view_ids={id(v) for v in in_view}, s_route=s_now,
                committed=committed(s_now, float(ego.speed), st.cz), in_cz=bool(s_now >= st.cz.s_entry))
@@ -816,12 +818,27 @@ def belief_summary(p: np.ndarray, frac: np.ndarray, risk: float, detected_cells=
                        p_any(hid & (d >= SUMMARY_NEAR_M) & (d < SUMMARY_FAR_M))], dtype=np.float32)
 
 
+CZ_FEATURES = 4
+
+
+def conflict_zone_features(s_now: float, v: float, cz: ConflictZone, ego_length: float, cfg) -> np.ndarray:
+    """Ego state relative to the o1 conflict zone, from the map and odometry only (deployable):
+    signed distance to entry / 10, signed distance to exit / 10 (both clipped to [-2, 4]), committed flag
+    (cannot stop before the zone braking at 6 m/s2, or already inside), and the time to clear the zone if the
+    ego accelerates now (accel_max to max_speed) / 5, clipped to [0, 2]."""
+    inside_or_committed = float(committed(s_now, v, cz) or s_now >= cz.s_entry)
+    _, t_out = commit_now_window(s_now, v, cz, ego_length, cfg.accel_max, cfg.max_speed)
+    return np.array([np.clip((cz.s_entry - s_now) / 10.0, -2, 4), np.clip((cz.s_exit - s_now) / 10.0, -2, 4),
+                     inside_or_committed, np.clip(t_out / 5.0, 0, 2)], dtype=np.float32)
+
+
 def observation_size(cfg) -> int:
     from creeping.route_continuous import AUX_FEATURES, TOKEN_FEATURES
 
     n = cfg.vehicles_count * TOKEN_FEATURES + AUX_FEATURES
     if cfg.obs_mode != "mdp":
         n += VIS_FEATURES if cfg.visibility_features else 0
+        n += CZ_FEATURES if getattr(cfg, "cz_features", False) else 0
         n += BELIEF_SIZE if (cfg.belief != "none" and cfg.belief_in_obs) else 0
         n += BELIEF_SUMMARY_SIZE if (cfg.belief != "none" and getattr(cfg, "belief_summary_in_obs", False)) else 0
         n += N_CELLS * int(getattr(cfg, "memory_frames", 0))

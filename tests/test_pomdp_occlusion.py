@@ -395,3 +395,15 @@ def test_phantom_vehicle_at_visible_end():
     assert np.isclose(cz.x0 - ph.position[0], contiguous + 2.5) and ph.velocity[0] > 0
     _, obs_open, _ = scene(ego_s=96.0, occlusion=False, belief_in_obs=False, phantom_vehicle=True)
     assert obs_open[13] == 0.0                                        # nothing hidden within 45 m: no phantom
+
+
+def test_conflict_zone_features():
+    base = dict(occlusion=False, belief_in_obs=False)
+    _, obs0, _ = scene(ego_s=90.0, ego_v=5.0, **base)
+    env, obs, cz = scene(ego_s=90.0, ego_v=5.0, cz_features=True, **base)
+    assert obs.shape[0] == obs0.shape[0] + P.CZ_FEATURES
+    f = obs[-P.CZ_FEATURES:]
+    assert np.isclose(f[0], (cz.s_entry - 90.0) / 10.0) and np.isclose(f[1], (cz.s_exit - 90.0) / 10.0)
+    assert f[2] == 0.0 and f[3] > 0.0                                    # 14.5 m away at 5 m/s: not committed
+    _, obs_c, _ = scene(ego_s=103.5, ego_v=5.0, cz_features=True, **base)
+    assert obs_c[-2] == 1.0                                              # 1 m away at 5 m/s: committed
