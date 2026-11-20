@@ -503,6 +503,32 @@ the pre-commitment collisions?
 
 Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_memceil/`.
 
+**Results (2026-11-20; 600 paired episodes per arm).**
+
+| arm | success | collisions | timeouts | time to arrive (s) |
+|---|---|---|---|---|
+| full | 86.5 % | 1.3 % | 12.2 % | 15.06 |
+| D2_none | 85.3 % | 9.8 % | 4.8 % | 14.41 |
+| D2_hold4 | 85.0 % | 7.8 % | 7.2 % | 14.80 |
+| D2_hold10_oracle | 86.5 % | 4.3 % | 9.2 % | 14.99 |
+| D2_holdinf | 82.8 % | 4.3 % | 12.8 % | 15.36 |
+| D2_holdinf_oracle | 85.3 % | 1.7 % | 13.0 % | 15.03 |
+
+- **H4 positive.** D2_hold10_oracle vs D2_holdinf_oracle: 19 : 3 discordant, p = 0.0009 (Holm 0.0009).
+- **H5 positive.** D2_holdinf vs D2_holdinf_oracle: 18 : 2, p = 0.0004 (Holm 0.0008). Timeouts are equal
+  (23 : 24, p = 1.0), so constant-velocity coasting does not add waiting here, unlike hold15 earlier.
+- Descriptive: D2_holdinf_oracle vs full, 5 : 3 (p = 0.73). **Unlimited memory at the true state
+  closes the whole D2 gap.** D2_hold4 vs D2_holdinf: 38 : 17 (p = 0.0065), with timeouts 16 : 50.
+- **Reading, as fixed above.** Long bursts are a real part of the gap, and prediction quality
+  matters. The deployable target is long memory plus a better motion model than constant velocity.
+  Half of what unlimited memory recovers is lost to prediction error (9.8 → 4.3 % with
+  constant-velocity coasting, 1.7 % at the true state).
+- Timeouts track memory: about 5 % without memory and about 13 % with full or unlimited memory.
+  Part of the timeout rate is the policy waiting for traffic it knows about, not a coasting artefact.
+- In this seed partition full has 1.3 % collisions and 12.2 % timeouts; in the confirm partition
+  2.2 %, and in the commit-and-clear partition 3.0 % / 10.3 %. Comparisons are only made within a
+  partition.
+
 ### 3.8 Formulation diagnosis: what the remaining collisions are (2026-11-20)
 
 The user's question was how creeping overcomes occlusion, and whether the POMDP formulation or the
