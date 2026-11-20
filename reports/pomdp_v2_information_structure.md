@@ -9,7 +9,7 @@ v2 changes what the actor can observe, so that the observation history carries s
 information that the current observation lacks. Then it tests whether a belief helps.
 
 Code: `src/creeping/route_continuous.py` and `src/creeping/pomdp.py`, options off by default;
-`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (21 pass).
+`experiments/pomdp_v2/`. Tests: `tests/test_pomdp_occlusion.py` (22 pass).
 
 ## 1. Method (fixed before any v2 result)
 
@@ -647,3 +647,38 @@ with 48 m visible. Both seeds succeed.
     can also learn when the phantom is not worth waiting for.
   - A null, or many timeouts: a worst-case phantom is too conservative for this policy. Then test
     risk-calibrated phantoms.
+
+### 3.10 Step 4: training with the full observation architecture (pre-registered 2026-11-20, before training)
+
+**Why.** Sections 3.4–3.9 locate three gaps in what the actor observes, each addressed by a
+deployable observation component:
+
+| gap | evidence | component |
+|---|---|---|
+| Missed vehicles are forgotten | tokens 9.0 → 3.8 % collisions zero-shot under D | Bayesian track tokens |
+| An empty view reads as an empty road | 3 of 31 collisions are late reveals | phantom vehicle at the visible end of o1 |
+| No state relative to the conflict zone; the policy yields inside it | 28 of 31 collisions are against traffic seen in time, with a stall inside the zone | `cz_features`: signed distance to entry and exit, committed flag, time to clear |
+
+The conflict-zone features are new inputs (zero-initialised), so they can only be used after
+training. The policy must also learn when a phantom is not worth waiting for. The test is therefore a
+training arm, not a zero-shot one.
+
+**Arm F.** Variant D_L1 (p_detect 0.7).
+- Observation: D + `cz_features` + `phantom_vehicle` (9 m/s, absent beyond 45 m) +
+  `track_tokens="bayes"`.
+- Protocol is identical to steps 3 and 3b: fine-tune of C1 s1 final, 100k steps, seeds 0–2, the same
+  selection and the same 250 test seeds (`run_training.py`, arm F).
+
+**Criteria.** All collision tests use pooled exact McNemar over seeds, two-sided, α = 0.05.
+- **Benefit (primary):** F vs D on collisions.
+- **Secondary:** F vs E_tok on collisions, isolating phantom + conflict-zone features on top of the
+  tokens. Time to arrive, timeouts and success are reported for every comparison.
+- **Usage:** each selected F checkpoint re-tested on the test seeds without the phantom (and,
+  separately, without tokens). Usage means more collisions without the component.
+- The frozen control C (C1 s1 under D_L1) is reported descriptively.
+- **Failure readings, fixed now:**
+  - F no safer than D: the remaining errors are not fixed by observation alone at this training
+    budget. The next lever is budget or training from scratch under the POMDP; C5-style scratch
+    training was the best MDP ablation.
+  - F safer but with many more timeouts: the worst-case phantom is too conservative, and a
+    prior-calibrated phantom is the next step.

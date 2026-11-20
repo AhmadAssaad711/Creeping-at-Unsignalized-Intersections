@@ -9,6 +9,8 @@ reward, occlusion, sensor and detection noise; they differ only in what is appen
   E_tok  : D + track tokens, Bayesian existence (track_tokens="bayes"): the belief as vehicle tokens, read by
            the pretrained attention (added after the zero-shot pilot, report section 3.4);
   Dm_tok : D + track tokens held 4 steps (track_tokens="hold"): memory in token form.
+  F      : the full observation architecture (report section 3.10): D + conflict-zone features (cz_features)
+           + phantom vehicle at the visible end of o1 (phantom_vehicle) + Bayesian track tokens.
 Selection and test exactly as v1 (run_study.select_and_test: top 3 of the 20-episode validations ->
 100-episode re-validation 410020-410119 -> 250-episode test 201000-201049 + 430000-430199).
 
@@ -56,8 +58,12 @@ ARMS = {
     "E": dict(visibility_features=True, belief_filter="bayes", belief_summary_in_obs=True),
     "E_tok": dict(visibility_features=True, track_tokens="bayes"),
     "Dm_tok": dict(visibility_features=True, track_tokens="hold", track_hold_steps=4),
+    "F": dict(visibility_features=True, cz_features=True, phantom_vehicle=True, track_tokens="bayes"),
 }
 TOKEN_ARMS = ("E_tok", "Dm_tok")
+# usage tests: the selected checkpoint re-tested on the test seeds with one component removed
+ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
+          "F": [("test_notok", dict(track_tokens="")), ("test_nophantom", dict(phantom_vehicle=False))]}
 USAGE_SEEDS = list(range(490000, 490050))
 DOSES = (0.0, 0.25, 0.5, 0.75, 1.0)
 WINDOW_STEPS = 15                       # 3 s at 5 Hz, as in the probe
@@ -123,17 +129,18 @@ def ablate(out: Path, seeds, workers: int):
     """Usage test of the token arms: the selected checkpoint on the test seeds with the tokens removed."""
     import run_pomdp_eval as E
 
-    for arm, seed in itertools.product(TOKEN_ARMS, seeds):
+    for arm, seed in itertools.product(ABLATE, seeds):
         d = run_dir(out, arm, seed)
         sel = d / "selection" / "selected.json"
         if not sel.exists():
             print(f"skip {d.name} (not selected)")
             continue
-        if (d / "selection" / "test_notok_summary.json").exists():
-            continue
-        cfg = dict(run_cfg(arm), track_tokens="")
-        _, s = E.run("test_notok", d / "selection", RS.TEST_SEEDS, json.loads(sel.read_text())["ckpt"], cfg, workers)
-        print(f"{d.name} without tokens: S {s['success_rate']:.3f} C {s['collided_rate']:.3f} T {s['timeout_rate']:.3f}", flush=True)
+        for name, over in ABLATE[arm]:
+            if (d / "selection" / f"{name}_summary.json").exists():
+                continue
+            cfg = dict(run_cfg(arm), **over)
+            _, s = E.run(name, d / "selection", RS.TEST_SEEDS, json.loads(sel.read_text())["ckpt"], cfg, workers)
+            print(f"{d.name} {name}: S {s['success_rate']:.3f} C {s['collided_rate']:.3f} T {s['timeout_rate']:.3f}", flush=True)
 
 
 # ----------------------------------------------------------------------------- usage (E only)
@@ -241,13 +248,15 @@ def summarize(out: Path, seeds):
     add("C frozen C1 s1", "C", "-", out / "controls", "C_frozen")
     for arm, seed in itertools.product(ARMS, seeds):
         add(f"{arm} seed {seed}", arm, seed, run_dir(out, arm, seed) / "selection", "test")
-    for arm, seed in itertools.product(TOKEN_ARMS, seeds):
-        add(f"{arm} seed {seed}, tokens removed", f"{arm}_notok", seed, run_dir(out, arm, seed) / "selection", "test_notok")
+    for arm, seed in itertools.product(ABLATE, seeds):
+        for name, _ in ABLATE[arm]:
+            add(f"{arm} seed {seed}, {name[5:]}", f"{arm}_{name[5:]}", seed, run_dir(out, arm, seed) / "selection", name)
     per_run = pd.DataFrame(rows)
     per_run.to_csv(s_dir / "per_run.csv", index=False)
     tests = []
     pairs = [("D", "E"), ("Dm", "E"), ("D", "E_tok"), ("D", "Dm_tok"), ("Dm_tok", "E_tok"), ("E", "E_tok"),
-             ("E_tok_notok", "E_tok"), ("Dm_tok_notok", "Dm_tok")]
+             ("E_tok_notok", "E_tok"), ("Dm_tok_notok", "Dm_tok"),
+             ("D", "F"), ("E_tok", "F"), ("F_nophantom", "F"), ("F_notok", "F")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:
