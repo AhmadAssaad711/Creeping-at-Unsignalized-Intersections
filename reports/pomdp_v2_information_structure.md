@@ -642,6 +642,41 @@ detected < 1 s before commitment or when the ego could no longer stop):
   - The commit-and-clear test targets the stall in the second group.
   - Neither result was used to change the pre-registered tests.
 
+**Commit-and-clear results (2026-11-20; seeds 530000–530599, 600 paired episodes).**
+
+| arm | success | collisions | timeouts | time to arrive (s) |
+|---|---|---|---|---|
+| full | 86.7 % | 3.0 % | 10.3 % | 14.99 |
+| full_clear | 90.3 % | 6.3 % | 3.3 % | 14.43 |
+| bayes | 86.3 % | 4.2 % | 9.5 % | 14.86 |
+| bayes_clear | 89.8 % | 6.7 % | 3.5 % | 14.29 |
+
+- **Both tests: collisions rise.** full vs full_clear 3 : 23, p = 0.0001; bayes vs bayes_clear 2 : 17,
+  p = 0.0007 (Holm 0.0002 and 0.0007). Timeouts fall (42 : 0 and 36 : 0) and episodes are 0.56 s
+  shorter.
+- By the reading fixed above, **the stall after commitment is a symptom: braking was avoiding
+  something worse.**
+- Of the 23 seeds that collide only with clearing, 16 were timeouts without it. The ego waited behind
+  the car it later hit.
+- Anatomy of the collisions (`collision_anatomy_{arm}.csv`):
+
+  | arm | collisions | partner on the o1 approach | interior | rear-ended from o0 | partner < 1 m/s at the crash |
+  |---|---|---|---|---|---|
+  | full | 18 | 6 | 5 | 5 | 4 |
+  | full_clear | 38 | 17 | 19 | 0 | 10 |
+  | bayes_clear | 40 | 19 | 20 | 0 | 10 |
+
+  Clearing removes the stall rear-ends but adds about 25 collisions with cars on the o1 approach and in
+  the interior, which the policy had committed in front of. 36 of 38 partners were detected when the
+  ego could still stop.
+- **Reading.** C1 s1 accepts gaps against *visible* traffic and resolves them afterwards by braking,
+  relying on NPCs that yield (`yield_before_path`, `occupancy_yield`), or by waiting until the
+  timeout. Under perfect detection, that gap-acceptance habit is the floor (1–3 % collisions,
+  10–12 % timeouts across partitions). The floor is a policy and interaction problem, not an
+  occlusion one, so no belief or observation of the hidden road lowers it. The conflict-zone
+  features of arm F (section 3.10, pre-registered before this result) may help only by teaching the
+  policy not to enter rather than to stall. This result lowers that expectation.
+
 ### 3.9 Observation fix: a phantom vehicle at the end of the visible stretch (pre-registered 2026-11-20, before running)
 
 **What it is.** Option `phantom_vehicle`: a virtual car token at the far end of o1's contiguous
