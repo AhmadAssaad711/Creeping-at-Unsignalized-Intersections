@@ -848,3 +848,46 @@ accelerating copy looks like a car that has already gone by. The bracket is righ
 lost car may be (96 % / 80 % coverage), but zero-shot the policy cannot read a token as "one of two
 possibilities". Which part causes the rise is tested in section 3.12. Lane geometry (H7) is not
 where the coasting loss is.
+
+### 3.12 Bracket decomposition (pre-registered 2026-11-21, before running)
+
+**Question.** Section 3.11 found that the zero-shot bracket raises collisions (11 : 25). Which of its
+three changes does it? Each coasted track becomes **two** tokens instead of one; one copy
+**accelerates**; one copy **brakes**.
+
+**Arms.** Frozen C1 s1 under D2_L1, unlimited hold, lane-following for every token, fresh seeds
+**560000–560599**, 600 paired episodes. A 2 × 2 over the two copies' accelerations, plus the
+one-token reference:
+
+| arm | tokens per coasted track | fast copy | slow copy |
+|---|---|---|---|
+| D2_holdinf_lane | 1 | — | — |
+| D2_bracket_dup | 2 | CV | CV |
+| D2_bracket_fast | 2 | +1 m/s² (cap 10 m/s) | CV |
+| D2_bracket_slow | 2 | CV | −2 m/s² to a stop |
+| D2_holdinf_bracket | 2 | +1 m/s² | −2 m/s² |
+
+The one-token reference is lane-following, not CV, because H7 showed the two equal (3 : 3). Every
+two-token cell therefore differs from it only in the property being tested.
+
+**Tests** (collisions, exact McNemar, Holm over three, two-sided α = 0.05):
+- **T1, duplication:** D2_holdinf_lane vs D2_bracket_dup.
+- **T2, the braking copy:** D2_bracket_dup vs D2_bracket_slow.
+- **T3, the accelerating copy:** D2_bracket_dup vs D2_bracket_fast.
+- D2_bracket_dup vs D2_holdinf_bracket and all timeouts / times are descriptive.
+
+**Reading, fixed now.**
+- **T1 positive (dup worse):** the attention treats two tokens at one place as more than one car,
+  or the extra token changes the pooled features. Any multi-hypothesis belief must then be trained in,
+  not added zero-shot.
+- **T2 positive:** the braking copy is read as a yielding car; the policy goes in front of it. That
+  is a semantic mismatch: in the MDP training data, a stopped car at the line *was* yielding.
+- **T3 positive:** the accelerating copy is read as a car that has gone by, so the gap looks open.
+- **All null:** the 3.11 rise was seed noise at nominal p = 0.029. The bracket simply does not help
+  zero-shot.
+- In each case the conclusion for the architecture is the same direction: uncertainty about a lost
+  car needs a representation the policy is *trained* to read (presence-weighted tokens or explicit
+  uncertainty features, learned under the POMDP). The test says which of the three effects that
+  training has to undo.
+
+Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_bracket_decomp/`.

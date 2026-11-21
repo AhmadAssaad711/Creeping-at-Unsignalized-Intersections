@@ -37,6 +37,11 @@ MOTION MODEL (pre-registered 2026-11-20, before running; report section 3.11): f
 arms D2_holdinf / D2_holdinf_lane / D2_holdinf_bracket / D2_holdinf_oracle / full. Bracket accelerations
 (+1 / -2 m/s2) chosen on the track errors of seeds 520000-520099. Tests (collisions, exact McNemar, Holm over
 two): H6 D2_holdinf vs D2_holdinf_bracket (primary); H7 D2_holdinf vs D2_holdinf_lane.
+BRACKET DECOMPOSITION (pre-registered 2026-11-21, before running; report section 3.12): fresh seeds
+560000-560599, every arm lane-following with unlimited hold under D2: D2_holdinf_lane (one token),
+D2_bracket_dup (two identical tokens: a_fast = a_slow = 0), D2_bracket_fast (+1 / 0), D2_bracket_slow (0 / -2),
+D2_holdinf_bracket (+1 / -2). Tests (collisions, exact McNemar, Holm over three): T1 lane vs dup (duplication);
+T2 dup vs slow (the braking copy); T3 dup vs fast (the accelerating copy).
 
   python zero_shot_tokens.py summarize [--out ...]
 """
@@ -95,6 +100,12 @@ ARMS.update({
     "D2_holdinf_lane": dict(ARMS["D2_holdinf"], track_motion="lane"),
     "D2_holdinf_bracket": dict(ARMS["D2_holdinf"], track_motion="bracket"),
 })
+# bracket decomposition (report section 3.12): which part of the two-token bracket raises collisions
+ARMS.update({
+    "D2_bracket_dup": dict(ARMS["D2_holdinf_bracket"], track_a_fast=0.0, track_a_slow=0.0),
+    "D2_bracket_fast": dict(ARMS["D2_holdinf_bracket"], track_a_fast=1.0, track_a_slow=0.0),
+    "D2_bracket_slow": dict(ARMS["D2_holdinf_bracket"], track_a_fast=0.0, track_a_slow=2.0),
+})
 
 
 def _one(args):
@@ -141,7 +152,9 @@ def summarize(out: Path):
               ("D2_hold4", "D2_holdinf"), ("full", "full_clear"), ("bayes", "bayes_clear"), ("none", "bayes_clear"),
               ("full", "full_phantom"), ("bayes", "bayes_phantom"), ("none", "bayes_phantom"), ("L2_full", "L2_full_phantom"),
               ("D2_holdinf", "D2_holdinf_bracket"), ("D2_holdinf", "D2_holdinf_lane"), ("D2_holdinf_lane", "D2_holdinf_bracket"),
-              ("D2_holdinf_bracket", "D2_holdinf_oracle"), ("D2_holdinf_bracket", "full")]
+              ("D2_holdinf_bracket", "D2_holdinf_oracle"), ("D2_holdinf_bracket", "full"),
+              ("D2_holdinf_lane", "D2_bracket_dup"), ("D2_bracket_dup", "D2_bracket_slow"), ("D2_bracket_dup", "D2_bracket_fast"),
+              ("D2_bracket_dup", "D2_holdinf_bracket")]
     for a, b in pairs:
         if a not in eps or b not in eps:
             continue
