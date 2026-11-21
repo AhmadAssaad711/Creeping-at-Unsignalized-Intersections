@@ -849,6 +849,30 @@ lost car may be (96 % / 80 % coverage), but zero-shot the policy cannot read a t
 possibilities". Which part causes the rise is tested in section 3.12. Lane geometry (H7) is not
 where the coasting loss is.
 
+
+**Post-hoc mechanism check (2026-11-21, on the section 3.11 seeds; written before the 3.12 test ran).**
+`ghost_tokens.py` replays frozen C1 s1 under D2_holdinf_lane and D2_holdinf_bracket. The sample is seeds
+550000–550059 plus every collision seed of each arm. At each step the script rebuilds the coasted
+tokens the observation shows.
+
+| arm | outcome | coasted tokens at commit | of which within 40 m | stopped, within 40 m | despawned ("ghost") |
+|---|---|---|---|---|---|
+| lane | no collision | 2.00 | 0.98 | 0.05 | 0.00 |
+| lane | collision | 2.15 | 1.54 | 0.00 | 0.08 |
+| bracket | no collision | 4.11 | 2.13 | 0.20 | 0.00 |
+| bracket | collision | 6.22 | 4.22 | **1.44** | 0.30 |
+
+- Over all steps, 31.7 % of bracket steps show at least one stopped token within 40 m. For lane it
+  is 13.1 %.
+- The collision attribution (`collision_attribution_motion.csv`) shows the extra bracket collisions
+  are with partners that were **detected** at commitment: 18 against 6 for CV. Tracked partners went
+  from 5 to 7.
+- Together: the bracket's collisions coincide with braking copies of *other* cars, stopped near the
+  ego, while the ego commits in front of a car it can see. Copies of cars that have left the road are
+  rare, so the cause is not the unlimited hold keeping ghosts.
+- This is correlational and on the same seeds as H6. It favours T2 (the braking copy), but the
+  causal test is the pre-registered decomposition on fresh seeds.
+
 ### 3.12 Bracket decomposition (pre-registered 2026-11-21, before running)
 
 **Question.** Section 3.11 found that the zero-shot bracket raises collisions (11 : 25). Which of its
