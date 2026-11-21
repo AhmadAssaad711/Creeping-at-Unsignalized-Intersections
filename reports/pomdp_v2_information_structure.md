@@ -821,3 +821,30 @@ unlimited memory recovers under D2. Mechanism, measured on seeds 520000–520099
 - H7 alone positive: curved-lane geometry was the loss.
 
 Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_motion/`.
+
+**Results (2026-11-21; seeds 550000–550599, 600 paired episodes, frozen C1 s1, D2_L1, unlimited hold).**
+The run was interrupted after the three tested arms. The descriptive arms D2_holdinf_oracle and full
+are re-running and will be added here.
+
+| arm | success | collisions | timeouts | time to arrive (s) |
+|---|---|---|---|---|
+| D2_holdinf (CV) | 83.7 % | 2.8 % | 13.5 % | 15.31 |
+| D2_holdinf_lane | 83.8 % | 2.8 % | 13.3 % | 15.28 |
+| D2_holdinf_bracket | 82.7 % | 5.2 % | 12.2 % | 15.67 |
+
+- **H6 (primary), CV vs bracket: null after Holm, in the wrong direction.** Collisions 11 : 25
+  discordant (CV only : bracket only), exact p = 0.029, Holm p = 0.058. Timeouts 32 : 24, p = 0.35.
+  The bracket does not reduce collisions. If anything it raises them, by 2.4 points.
+- **H7, CV vs lane: null.** Collisions 3 : 3, p = 1.0. Timeouts 9 : 8.
+- CV coasting with unlimited hold gave 2.8 % here and 4.3 % on the memory-ceiling seeds
+  (520000+). The difference between seed sets is as large as some of the effects tested, which is
+  why every comparison is paired within one seed set.
+
+**Reading.** None of the pre-registered readings covers a rise. "H6 null" applies formally, but it
+reads the null as "no gain from better along-lane timing". A rise points instead to how the frozen
+policy *reads* the two tokens. C1 s1 was trained on fully observed traffic, where every token is a
+real car. A braking copy near the stop line looks like a yielding car the ego may go in front of. An
+accelerating copy looks like a car that has already gone by. The bracket is right about *where* a
+lost car may be (96 % / 80 % coverage), but zero-shot the policy cannot read a token as "one of two
+possibilities". Which part causes the rise is tested in section 3.12. Lane geometry (H7) is not
+where the coasting loss is.
