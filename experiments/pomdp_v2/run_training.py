@@ -86,14 +86,14 @@ def train(out: Path, seeds, arms, jobs: int):
             continue
         cmd = [sys.executable, str(RS.CREEP / "runners" / "run_continuous_ppo.py"), "--init", str(RS.INIT), "--out", str(d),
                "--seed", str(seed)] + [x for k, v in RS.TRAIN.items() for x in (f"--{k.replace('_', '-')}", str(v))] \
-            + RS.cfg_args(run_cfg(arm))
+            + RS.cfg_args(run_cfg(arm)) + ["--resume"]   # continues an interrupted run from its last checkpoint
         todo.append((d, cmd))
     running = []
     while todo or running:
         while todo and len(running) < jobs:
             d, cmd = todo.pop(0)
             d.parent.mkdir(parents=True, exist_ok=True)
-            log = open(d.parent / f"{d.name}.log", "w")
+            log = open(d.parent / f"{d.name}.log", "a")
             running.append((d, subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=str(RS.CREEP / "runners")), log))
             print(f"{time.strftime('%H:%M:%S')} start {d.name}", flush=True)
         for item in list(running):

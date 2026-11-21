@@ -47,6 +47,10 @@ def main():
     ap.add_argument("--w-risk", type=float, default=0.0)
     ap.add_argument("--no-observe-acceleration", action="store_true")
     ap.add_argument("--cfg", action="append", default=[], metavar="KEY=VALUE", help="ContinuousRouteConfig override (repeatable)")
+    ap.add_argument("--resume", action="store_true",
+                    help="continue from the latest checkpoints/step_N.zip (N > 0) in --out, if any: optimizer state, "
+                         "num_timesteps (so the LR schedule) and validation history carry over; the critic warm-up is "
+                         "skipped. Training env seeds restart, so a resumed run is not bit-identical to an unbroken one.")
     args = ap.parse_args()
 
     from stable_baselines3 import PPO
@@ -114,6 +118,32 @@ def main():
             return True
 
     start = time.time()
+    ck = sorted((int(p.stem.split("_")[1]), p) for p in (out / "checkpoints").glob("step_*.zip")) if args.resume else []
+    ck = [c for c in ck if c[0] > 0]
+    if ck:
+        steps_done, path = ck[-1]
+        model = PPO.load(path, env=env, device="cpu",
+                         custom_objects={"learning_rate": lambda progress: lr_end + (lr_start - lr_end) * progress})
+        if (out / "validation.csv").exists():
+            rows.extend(r for r in pd.read_csv(out / "validation.csv").to_dict("records")
+                        if str(r["tag"]) != "final" and int(r["timesteps"]) <= steps_done)
+            pd.DataFrame(rows).to_csv(out / "validation.csv", index=False)
+        if (out / "best.json").exists():
+            b = json.loads((out / "best.json").read_text(encoding="utf-8"))
+            best["key"] = (b["success"], -b["collision"])
+        meta["resumed_from"] = str(path)
+        print(f"resumed from {path.name} (num_timesteps {model.num_timesteps}); {len(rows)} validation rows kept", flush=True)
+        cb = Checkpoint()
+        cb.next = (model.num_timesteps // args.eval_every + 1) * args.eval_every
+        model.learn(total_timesteps=max(args.timesteps - model.num_timesteps, 1), callback=cb, progress_bar=False,
+                    reset_num_timesteps=False)
+        model.save(out / "final.zip")
+        evaluate_checkpoint("final", out / "final.zip")
+        meta["wall_time_s_after_resume"] = time.time() - start
+        (out / "meta.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
+        env.close()
+        print("done", out, flush=True)
+        return
     if args.critic_warmup_steps > 0:
         # Value-function-only warm-up on this run's reward: freeze actor head, log-std and shared features.
         frozen = [p for n, p in model.policy.named_parameters()
