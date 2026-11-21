@@ -921,3 +921,38 @@ two-token cell therefore differs from it only in the property being tested.
   training has to undo.
 
 Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_bracket_decomp/`.
+
+**Results (2026-11-21, seeds 560000–560599, 600 paired episodes per arm).**
+
+| arm | success | collision | timeout | time to arrive (s) |
+|---|---|---|---|---|
+| D2_holdinf_lane (1 token) | 84.7 % | 5.2 % | 10.2 % | 15.27 |
+| D2_bracket_dup (2 × CV) | 85.3 % | 4.8 % | 9.8 % | 15.34 |
+| D2_bracket_fast | 82.8 % | 5.3 % | 11.8 % | 15.51 |
+| D2_bracket_slow | 83.2 % | 5.7 % | 11.2 % | 15.48 |
+| D2_holdinf_bracket (full) | 83.5 % | 5.0 % | 11.5 % | 15.69 |
+
+| test | discordant collisions (first : second) | exact p | Holm p |
+|---|---|---|---|
+| T1 lane vs dup | 12 : 10 | 0.83 | 1.0 |
+| T2 dup vs slow | 16 : 21 | 0.51 | 1.0 |
+| T3 dup vs fast | 10 : 13 | 0.68 | 1.0 |
+| (descr.) lane vs full bracket | 16 : 15 | 1.0 | — |
+| (descr.) dup vs full bracket | 15 : 16 | 1.0 | — |
+
+- **All three pre-registered tests are null.** Neither duplication nor either copy's acceleration
+  changes collisions.
+- **The 3.11 rise does not replicate.** On fresh seeds, the full bracket against the one-token
+  lane reference is 16 : 15. In 3.11, CV against bracket was 11 : 25, at nominal p = 0.029,
+  which did not survive Holm. The pre-registered "all null" reading applies: that rise
+  was seed noise.
+- The post-hoc ghost check above therefore described the 3.11 collision seeds, not a cause.
+  Collisions with a stopped copy nearby were what the bracket's extra tokens make more frequent;
+  they do not show the copies cause collisions. It does **not** support T2.
+- **What the bracket does do (descriptive):** it makes the ego slightly more cautious. The full
+  bracket adds +0.35 s to time to arrive (paired, both-succeeded episodes, 95 % CI ± 0.10 s), and timeouts go 29 : 37 against lane. The
+  accelerating copy alone gives timeouts 11 : 23 (p 0.058) against dup.
+- **Conclusion.** Coasting a lost car as a pair of motion hypotheses neither hurts nor helps the
+  frozen MDP policy. Zero-shot token engineering of belief is exhausted at this scale: hold, Bayes,
+  CV, lane, phantom and bracket do not separate from one another on fresh seeds. Further gains
+  need a policy *trained* under the POMDP, as tested in steps 3 and F.
