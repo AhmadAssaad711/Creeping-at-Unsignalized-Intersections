@@ -832,6 +832,22 @@ training arm, not a zero-shot one.
   alone does not fix the remaining errors. The next lever is budget, or training from scratch under
   the POMDP.
 
+**Usage ablations (2026-11-21).** Each selected F checkpoint was re-tested on the same 250 seeds
+with one component removed. Pooled exact McNemar over seeds:
+
+| removed | collisions per seed (0 / 1 / 2) | collisions (only without : only F) | p | timeouts (only without : only F) | p |
+|---|---|---|---|---|---|
+| tokens | 5.2 / 10.0 / 6.8 % | 30 : 10 | **0.002** | 15 : 30 | 0.036 |
+| phantom | 4.0 / 6.0 / 2.4 % | 22 : 26 | 0.67 | 48 : 29 | 0.040 |
+
+- **F uses its tokens.** Without them, collisions triple on seed 1 (16 : 4) and rise pooled 30 : 10.
+  The same checkpoint is no safer than D *with* them, so training made F dependent on the tokens.
+  It did not make F better than a policy that never had them: D learned an equivalent without the
+  tokens.
+- **The phantom is not used for safety.** Removing it leaves collisions unchanged (22 : 26) and raises
+  timeouts (48 : 29). The phantom keeps F from waiting, rather than making it wait.
+- The secondary test F vs E_tok waits for the E_tok training.
+
 ### 3.11 Motion model for coasted tracks (pre-registered 2026-11-20, before running)
 
 **Why.** H5 (section 3.7) showed that constant-velocity (CV) coasting loses about half of what
