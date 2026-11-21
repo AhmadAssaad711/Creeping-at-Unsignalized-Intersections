@@ -24,6 +24,10 @@ TOKEN ARMS (pre-registered 2026-11-19, before training them; report section 3.5)
   usage   : each selected E_tok / Dm_tok checkpoint is re-tested on the same test seeds with the tokens
             removed (track_tokens=""); usage = more collisions without tokens, pooled exact McNemar.
   benefit : E_tok vs D (primary), Dm_tok vs D, E_tok vs Dm_tok, E_tok vs E; pooled exact McNemar on collisions.
+STEP 5, BUDGET (pre-registered 2026-11-21, before training; report section 3.13): D300 / F300 = D / F
+  with 300k fine-tuning steps instead of 100k, otherwise identical.
+  primary   : D300 vs F300, pooled exact McNemar on collisions (two-sided, alpha 0.05).
+  secondary : D vs D300 and F vs F300 (budget effect), Holm over the two.
 
   python run_training.py train    [--seeds 0 1 2] [--arms D Dm E] [--jobs 3]
   python run_training.py select   [--workers 3]
@@ -60,6 +64,10 @@ ARMS = {
     "Dm_tok": dict(visibility_features=True, track_tokens="hold", track_hold_steps=4),
     "F": dict(visibility_features=True, cz_features=True, phantom_vehicle=True, track_tokens="bayes"),
 }
+# Step 5 (report section 3.13): the same observations as D and F with 3x the fine-tuning budget.
+ARMS["D300"] = dict(ARMS["D"])
+ARMS["F300"] = dict(ARMS["F"])
+BUDGET = {"D300": dict(timesteps=300_000), "F300": dict(timesteps=300_000)}   # overrides of RS.TRAIN
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
@@ -85,7 +93,7 @@ def train(out: Path, seeds, arms, jobs: int):
             print(f"skip {d.name} (final.zip exists)")
             continue
         cmd = [sys.executable, str(RS.CREEP / "runners" / "run_continuous_ppo.py"), "--init", str(RS.INIT), "--out", str(d),
-               "--seed", str(seed)] + [x for k, v in RS.TRAIN.items() for x in (f"--{k.replace('_', '-')}", str(v))] \
+               "--seed", str(seed)] + [x for k, v in dict(RS.TRAIN, **BUDGET.get(arm, {})).items() for x in (f"--{k.replace('_', '-')}", str(v))] \
             + RS.cfg_args(run_cfg(arm)) + ["--resume"]   # continues an interrupted run from its last checkpoint
         todo.append((d, cmd))
     running = []
@@ -259,7 +267,8 @@ def summarize(out: Path, seeds):
     tests = []
     pairs = [("D", "E"), ("Dm", "E"), ("D", "E_tok"), ("D", "Dm_tok"), ("Dm_tok", "E_tok"), ("E", "E_tok"),
              ("E_tok_notok", "E_tok"), ("Dm_tok_notok", "Dm_tok"),
-             ("D", "F"), ("E_tok", "F"), ("F_nophantom", "F"), ("F_notok", "F")]
+             ("D", "F"), ("E_tok", "F"), ("F_nophantom", "F"), ("F_notok", "F"),
+             ("D300", "F300"), ("D", "D300"), ("F", "F300")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:

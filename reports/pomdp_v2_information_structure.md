@@ -1000,3 +1000,36 @@ Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_bracket_decomp/`.
   frozen MDP policy. Zero-shot token engineering of belief is exhausted at this scale: hold, Bayes,
   CV, lane, phantom and bracket do not separate from one another on fresh seeds. Further gains
   need a policy *trained* under the POMDP, as tested in steps 3 and F.
+
+### 3.13 Step 5: training budget (pre-registered 2026-11-21, before training)
+
+**Why.** Steps 3 and 4 are null. No added observation (belief summary, raw memory, or the full F
+architecture) makes the trained policy safer than D at 100k fine-tuning steps. The pre-registered
+failure reading for F names budget as the next lever.
+- The updates are not the reason. PPO moves the policy: approx. KL is about 0.01 and the clip
+  fraction 5–12 % throughout.
+- But 100k steps is about 1,300 episodes, or about 65 collision episodes. That is little signal for
+  learning to use a component the policy did not have in the MDP.
+- The 20-episode validations are flat within noise (one collision is 5 %). The curves do not say
+  whether more steps would help.
+
+**Arms.** D300 and F300 have the same observations as D and F, and the same init (C1 s1 final),
+envs, reward, selection and 250 test seeds. Only the budget changes: **300k steps** instead of 100k.
+- The linear learning-rate schedule (1e-4 → 3e-5) stretches over the longer run. The validations
+  stay every 25k steps.
+- Seeds 0–2.
+
+**Tests** (pooled exact McNemar over seeds, collisions, two-sided, α = 0.05):
+- **Primary:** D300 vs F300. Does the full observation help once it has been trained 3× longer?
+- **Secondary (Holm over two):** D vs D300 and F vs F300, the budget effect within each observation.
+- Time to arrive, timeouts and jerk are descriptive.
+
+**Reading, fixed now.**
+- **F300 safer than D300:** the observation helps, but needs more training to be learned. The F
+  architecture is then the one to keep, and 100k was too short.
+- **F300 ≈ D300, and both ≈ their 100k versions:** budget is not the lever within fine-tuning from
+  the MDP policy. The next step is training from scratch under the POMDP.
+- **D300 and F300 both safer than at 100k, with no difference between them:** training under the
+  POMDP helps, but the observations do not. The safety gain comes from experience, not information.
+
+Output: `~/agv-artifacts/pomdp_v2/study_D/runs/{D300,F300}_seed*`.
