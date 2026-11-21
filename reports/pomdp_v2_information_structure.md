@@ -196,6 +196,31 @@ logit of the filter, cross-fitted), and the history logistic.
   - E > D and E > Dm: the belief helps beyond memory;
   - E ≈ D: the belief helps nothing; usage decides whether E ignores it or uses it without benefit.
 
+
+**Results (2026-11-21; 250 test episodes per seed, paired).**
+
+| arm | collisions per seed (0 / 1 / 2) | mean | success (mean) | timeouts (mean) | time to arrive (s, per seed) |
+|---|---|---|---|---|---|
+| D | 4.8 / 3.2 / 7.6 % | 5.2 % | 87.3 % | 7.5 % | 14.2 / 13.9 / 13.8 |
+| Dm | 7.2 / 9.2 / 5.6 % | 7.3 % | 87.7 % | 4.9 % | 14.8 / 13.2 / 15.0 |
+| E | 5.6 / 6.0 / 6.8 % | 6.1 % | 87.5 % | 6.4 % | 14.2 / 15.1 / 15.5 |
+
+- **Usage: pass on all three seeds.** The slope of the action against P(undetected car < 40 m) is
+  −0.033, −0.048 and −0.043. Every 95 % CI is below 0.
+  - The effect is small: going from P = 0 to P = 1 lowers the commanded acceleration by only
+    0.15–0.22 m/s².
+- **Benefit: null.**
+  - Pooled collisions, D vs E: 33 : 40 (p 0.48). Dm vs E: 41 : 32 (p 0.35). No per-seed test is
+    significant.
+  - E is slower than D: +0.14, +1.15 and +1.79 s on jointly successful episodes (95 % CI ± 0.15–0.18
+    s), with no fewer collisions. By the pre-registered rule, E does not beat D or Dm.
+- **Reading (pre-registered branch "E ≈ D"):** the trained policy uses the belief, but the use is
+  weak and buys nothing. The cost is time.
+  - Raw memory (Dm) is not better than D either; descriptively it is the worst arm on collisions.
+- The frozen control failed on the first run with an observation-shape error. The frozen policy
+  takes 203 inputs, and D adds two visibility features. It is being re-run without those two
+  features, as in v1; it is descriptive only.
+
 ### 3.4 Architectural review and new lines of work (2026-11-19, before running)
 
 The pipeline has three layers: what is hidden (information structure), how the history is
@@ -772,6 +797,25 @@ training arm, not a zero-shot one.
     training was the best MDP ablation.
   - F safer but with many more timeouts: the worst-case phantom is too conservative, and a
     prior-calibrated phantom is the next step.
+
+
+**Results, primary (2026-11-21).** The usage ablations and the E_tok comparison are still running.
+
+| arm | collisions per seed (0 / 1 / 2) | mean | timeouts (mean) | time to arrive (s, per seed) | jerk (per seed) |
+|---|---|---|---|---|---|
+| D | 4.8 / 3.2 / 7.6 % | 5.2 % | 7.5 % | 14.2 / 13.9 / 13.8 | 1.14 / 1.13 / 1.30 |
+| F | 4.8 / 5.2 / 4.0 % | 4.7 % | 9.3 % | 16.6 / 13.7 / 16.3 | 0.57 / 0.63 / 0.62 |
+
+- **Benefit (primary): null.** Pooled F vs D collisions are 36 : 32 (p 0.72). Per seed: 12 : 12,
+  5 : 10 and 19 : 10 (p 0.14).
+- **The cost is time.** F is slower on seeds 0 and 2: +2.36 and +2.54 s (95 % CI ± 0.23 s). Seed
+  1 is −0.10 s. Pooled timeouts are 32 : 46 (p 0.14).
+- **Descriptive.** F roughly halves jerk (0.57–0.63 against 1.13–1.30). It creeps slower in the zone
+  (3.0 m/s against 3.9 m/s on seeds 0 and 2). F drives more smoothly and more cautiously, but no
+  more safely.
+- **Reading (pre-registered branch "F no safer than D"):** at this training budget, observation
+  alone does not fix the remaining errors. The next lever is budget, or training from scratch under
+  the POMDP.
 
 ### 3.11 Motion model for coasted tracks (pre-registered 2026-11-20, before running)
 
