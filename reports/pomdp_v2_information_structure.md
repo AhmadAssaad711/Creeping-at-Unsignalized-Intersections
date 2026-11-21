@@ -824,10 +824,12 @@ Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_motion/`.
 
 **Results (2026-11-21; seeds 550000–550599, 600 paired episodes, frozen C1 s1, D2_L1, unlimited hold).**
 The run was interrupted after the three tested arms. The descriptive arms D2_holdinf_oracle and full
-are re-running and will be added here.
+were re-run on 2026-11-21 on the same seeds.
 
 | arm | success | collisions | timeouts | time to arrive (s) |
 |---|---|---|---|---|
+| full | 86.5 % | 1.5 % | 12.0 % | 15.10 |
+| D2_holdinf_oracle | 86.3 % | 2.2 % | 11.5 % | 15.07 |
 | D2_holdinf (CV) | 83.7 % | 2.8 % | 13.5 % | 15.31 |
 | D2_holdinf_lane | 83.8 % | 2.8 % | 13.3 % | 15.28 |
 | D2_holdinf_bracket | 82.7 % | 5.2 % | 12.2 % | 15.67 |
@@ -839,6 +841,10 @@ are re-running and will be added here.
 - CV coasting with unlimited hold gave 2.8 % here and 4.3 % on the memory-ceiling seeds
   (520000+). The difference between seed sets is as large as some of the effects tested, which is
   why every comparison is paired within one seed set.
+- **Little headroom on these seeds.** CV vs the true-state oracle is 14 : 10 (p = 0.54) here, while on
+  the memory-ceiling seeds it was 18 : 2. So H6 and H7 could at best recover about 0.6 points. A
+  null for the lane model is therefore weak evidence. The bracket's *rise* is not limited by
+  headroom: bracket vs oracle is 26 : 8 (p = 0.003) and bracket vs full 28 : 6 (p = 0.0002).
 
 **Reading.** None of the pre-registered readings covers a rise. "H6 null" applies formally, but it
 reads the null as "no gain from better along-lane timing". A rise points instead to how the frozen
