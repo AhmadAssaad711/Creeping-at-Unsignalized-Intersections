@@ -217,9 +217,24 @@ logit of the filter, cross-fitted), and the history logistic.
 - **Reading (pre-registered branch "E ≈ D"):** the trained policy uses the belief, but the use is
   weak and buys nothing. The cost is time.
   - Raw memory (Dm) is not better than D either; descriptively it is the worst arm on collisions.
-- The frozen control failed on the first run with an observation-shape error. The frozen policy
-  takes 203 inputs, and D adds two visibility features. It is being re-run without those two
-  features, as in v1; it is descriptive only.
+- **Frozen control C (C1 s1, same sensor, no visibility features; descriptive).** S 89.6 %,
+  C 6.4 %, T 4.0 %.
+  - The first run crashed: the frozen policy takes 203 inputs, and D adds two features. It was
+    re-run without them, as in v1.
+  - Each arm's three seeds, paired against C's single run on the same episodes:
+
+    | arm | collisions (only C : only arm) | p | timeouts (only C : only arm) | p |
+    |---|---|---|---|---|
+    | D | 40 : 31 | 0.34 | 15 : 41 | 0.0007 |
+    | Dm | 37 : 44 | 0.51 | 22 : 29 | 0.40 |
+    | E | 37 : 35 | 0.91 | 15 : 33 | 0.013 |
+    | F | 48 : 35 | 0.19 | 22 : 62 | < 0.001 |
+
+  - C's episodes count once per seed, so these p-values are optimistic.
+  - **No trained arm is safer than the frozen MDP policy.** What 100k steps of POMDP fine-tuning buys
+    is caution: more timeouts, not fewer collisions. The null results of steps 3 and 4 therefore
+    sit on a training procedure that does not improve safety at all under this observation model.
+    Step 5 (section 3.13) tests whether that is a budget limit.
 
 ### 3.4 Architectural review and new lines of work (2026-11-19, before running)
 
