@@ -121,7 +121,10 @@ def control(out: Path, workers: int):
     if (c / "C_frozen_summary.json").exists():
         print("skip control")
         return
-    _, s = E.run("C_frozen", c, RS.TEST_SEEDS, RS.INIT, run_cfg("D"), workers, RS.TRACE_SEEDS)
+    # Same sensor/detection as D but without the appended visibility features: the frozen MDP policy
+    # has a 203-wide input (as in pomdp_v1's C_occluded_frozen control).
+    cfg = dict(run_cfg("D"), visibility_features=False)
+    _, s = E.run("C_frozen", c, RS.TEST_SEEDS, RS.INIT, cfg, workers, RS.TRACE_SEEDS)
     print(f"C_frozen: S {s['success_rate']:.3f} C {s['collided_rate']:.3f} T {s['timeout_rate']:.3f}", flush=True)
 
 
