@@ -709,6 +709,35 @@ with 48 m visible. Both seeds succeed.
   - A null, or many timeouts: a worst-case phantom is too conservative for this policy. Then test
     risk-calibrated phantoms.
 
+
+**Results (2026-11-21; seeds 540000–540599, 600 paired episodes, frozen C1 s1).**
+
+| arm | success | collisions | timeouts | time to arrive (s) | creep-zone speed (m/s) | visible at commit (m) |
+|---|---|---|---|---|---|---|
+| full | 86.7 % | 2.7 % | 10.7 % | 15.01 | 3.45 | 47.6 |
+| full_phantom | 86.0 % | 2.5 % | 11.5 % | 15.64 | 3.20 | 48.0 |
+| bayes | 85.8 % | 3.7 % | 10.5 % | 14.91 | 3.46 | 47.6 |
+| bayes_phantom | 86.0 % | 3.5 % | 10.5 % | 15.56 | 3.23 | 47.9 |
+| L2_full | 82.8 % | 2.5 % | 14.7 % | 14.16 | 3.53 | 22.6 |
+| L2_full_phantom | 85.0 % | 2.7 % | 12.3 % | 15.90 | 3.07 | 23.0 |
+
+- **Primary, full vs full_phantom: null.** Collisions 8 : 7 discordant, p = 1.0. Timeouts 20 : 25,
+  p = 0.55. Jointly successful episodes take 0.66 s longer with the phantom.
+- **Secondary, bayes vs bayes_phantom: null.** 13 : 12, p = 1.0; timeouts 22 : 22; +0.66 s.
+- **L2 (descriptive).** Collisions 15 : 16. Timeouts did *not* rise as predicted (55 : 41, p = 0.18),
+  but the phantom costs 1.7 s, because the ego creeps more slowly (3.07 vs 3.53 m/s) behind a phantom
+  that never leaves.
+- The phantom does what it was built for: slower creeping and the corner fully open at commitment.
+  That changes nothing on collisions.
+
+**Reading (as pre-registered: null).** This matches the collision anatomy (section 3.8). With
+perfect detection in L1, only 3 of 31 collisions of frozen C1 s1 are late reveals. The rest involve
+cars the ego had seen while it could still stop. A worst-case placeholder for hidden cars has almost
+nothing to fix there. The pre-registered next step for a null is a risk-calibrated phantom. It is
+**not run**: the anatomy and the commit-and-clear result locate the remaining error in the
+interaction with visible traffic, not in the hidden road. Arm F (section 3.10) keeps the phantom as
+pre-registered, and its `test_nophantom` ablation will show whether a policy trained with it uses it.
+
 ### 3.10 Step 4: training with the full observation architecture (pre-registered 2026-11-20, before training)
 
 **Why.** Sections 3.4–3.9 locate three gaps in what the actor observes, each addressed by a
