@@ -1469,3 +1469,32 @@ p_detect 0.7 and the sensor range.
   is the second half of information gathering. **I3 null:** the policy does not condition its commit
   on the revealed approach at the moment of reveal.
 - Information gathering is claimed only if I1 and I3 are both positive.
+
+#### 3.18 Results (2026-11-23)
+
+There were 300 episodes per policy and condition, on seeds 580000–580299. Outcomes are the same with occlusion on and off: within each policy, success differs by at most 1 point and collisions by at most 0.6 points.
+
+| policy | dwell on / off (s) | Δ dwell | p (I1) | zone speed on / off (m/s) | reveal→commit, empty / occupied (s) | p (I3) |
+|---|---|---|---|---|---|---|
+| C1 (reference) | 3.53 / 3.82 | −0.26 | 5e-11 | 3.32 / 3.00 | 1.12 / 1.25 (n 165 / 128) | 4e-4 |
+| F300 s0 | 3.27 / 3.09 | +0.20 | 9e-13 | 3.43 / 3.71 | 1.12 / 1.11 (n 160 / 129) | 0.10 |
+| F300 s1 | 3.06 / 2.89 | +0.17 | 9e-9 | 3.67 / 3.95 | 1.14 / 1.13 (n 159 / 130) | 0.27 |
+| F300 s2 | 3.43 / 3.28 | +0.14 | 6e-5 | 3.29 / 3.47 | 1.23 / 1.12 (n 172 / 123) | 0.90 |
+
+The I2 interaction (F300 seed minus C1, on − off dwell): s0 +0.44 s, s1 +0.42 s, s2 +0.37 s. All have p < 1e-4 (Wilcoxon, n 279–284).
+
+Holm over the three F300 seeds:
+- **I1:** all three positive (largest adjusted p 6e-5).
+- **I2:** all three positive.
+- **I3:** all three null (smallest adjusted p 0.30).
+
+**Reading (as pre-registered).**
+- **I1 and I2 are positive.** The POMDP-trained policy creeps longer and slower when the approach is hidden. C1 does the opposite: it is faster and commits sooner with occlusion on. So training under occlusion learned a dependence on occlusion that the teacher-derived policy lacks; the sign of the dependence is reversed relative to C1.
+- **The effect is small:** +0.14 to +0.20 s of dwell (about 5 %) and −0.2 to −0.3 m/s of zone speed.
+- **I3 is null for F300.** After the reveal, the time to commit does not depend on whether the revealed approach holds a car. C1 shows a weak contingency (+0.13 s when occupied); in F300 it is gone.
+- **Information gathering is not claimed.** The rule requires both I1 and I3. F300 does slow down more when it cannot see, but its commitment does not follow what the creep reveals at the moment of reveal.
+
+**Caveats.**
+- The occlusion-off condition does more than remove the hidden region: the policy also sees traffic earlier. Part of the dwell difference could therefore be a reaction to traffic seen earlier, rather than to the hidden region as such.
+- The reveal is defined as the first step with ≥ 40 m of contiguous visibility. Commitment follows about 1.1 s later whether the approach is empty or occupied. That suggests the commit is mostly scheduled by position, with the reveal as a weak cue. Any reaction to an occupied approach may happen before the 40 m point, which this test does not measure.
+- A test of reaction to cars detected during the creep, at any visibility, would need a per-step hazard model; it is not run here.
