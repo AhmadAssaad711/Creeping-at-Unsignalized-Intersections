@@ -107,6 +107,15 @@ class ContinuousRouteConfig:
     phantom_max_d: float = 45.0        # no phantom once the visible stretch reaches this far [m]
     commit_clear_accel: float | None = None  # diagnostic: once committed (cannot stop before the conflict zone) and until
                                              # the ego leaves it, the commanded acceleration is at least this [m/s2]
+    commit_gate: str = ""              # diagnostic gap-acceptance gate (report section 3.14): "" off | "detected" | "all".
+                                       # On the step that would commit the ego, the plan "commit now, then clear at
+                                       # commit_gate_accel" is swept against each vehicle's footprint moving at constant
+                                       # speed along its own route (intent oracle). "detected": only vehicles detected this
+                                       # step; "all": every vehicle within 80 m. If the sweeps overlap, the ego brakes to stop
+                                       # before the conflict zone instead.
+    commit_gate_accel: float = 1.0     # ego clearing acceleration assumed by the gate [m/s2]
+    commit_gate_margin: float = 1.0    # footprint inflation (length and width) [m]
+    commit_gate_horizon: float = 8.0   # longest sweep [s]
     memory_frames: int = 0             # Dm baseline: + memory_frames x 21 per-cell detection values of the previous steps
     belief_filter: str = "v1"          # "v1" (ideal sensing) | "bayes": missed-detection likelihood (1 - f*pd), renormalised per cell
     belief_p_detect: float | None = None  # detection probability assumed by the bayes filter; None = p_detect
@@ -275,6 +284,7 @@ class ContinuousRouteEnv(gym.Wrapper):
         self.prev_accel = 0.0
         self.steps = 0
         self.commit_clear_active = 0
+        self.commit_gate_active = 0
         self.seen_social: list = []
         self.stats = dict(progress=0.0, accel_sq=0.0, jerk_sq=0.0, zone_steps=0, zone_speed=0.0, stop_steps=0,
                           min_path_ttc=math.inf, min_center_ttc=math.inf, social_crashes=0, traffic_delay=0.0,
@@ -324,6 +334,82 @@ class ContinuousRouteEnv(gym.Wrapper):
         self.commit_clear_active += 1
         return max(a, floor)
 
+    def _commit_gate(self, a: float) -> float:
+        """Diagnostic gap-acceptance gate: refuse the commitment step if the commit-and-clear sweep meets a vehicle."""
+        from creeping import pomdp as P
+
+        st = self._pomdp
+        if st is None or st.cz is None:
+            return a
+        u = self.env.unwrapped
+        ego = u.vehicle
+        s_now = P.ego_route_s(self.env)
+        v = float(ego.speed)
+        if s_now >= st.cz.s_entry or P.committed(s_now, v, st.cz):
+            return a
+        dt = 1.0 / float(u.config.get("policy_frequency", 5))
+        acc = self.cfg.accel_min + (a + 1.0) * 0.5 * (self.cfg.accel_max - self.cfg.accel_min)
+        v1 = min(max(v + acc * dt, 0.0), self.cfg.max_speed)
+        s1 = s_now + 0.5 * (v + v1) * dt
+        if not (s1 >= st.cz.s_entry or P.committed(s1, v1, st.cz)):
+            return a
+        if self._gap_clear(ego, s_now, v, st):
+            return a
+        self.commit_gate_active += 1
+        need = min(v * v / (2.0 * max(st.cz.s_entry - s_now - 0.5, 0.1)), -self.cfg.accel_min)
+        brake = -max(need, 0.5)
+        return 2.0 * (brake - self.cfg.accel_min) / (self.cfg.accel_max - self.cfg.accel_min) - 1.0
+
+    def _gap_clear(self, ego, s_now: float, v: float, st) -> bool:
+        from highway_env import utils as hw_utils
+        from creeping.route_attention import _route_samples
+
+        cfg, u = self.cfg, self.env.unwrapped
+        ego_pos = np.asarray(ego.position, dtype=float)
+        if cfg.commit_gate == "detected":
+            ids = (st.last or {}).get("detected_ids", set())
+            others = [o for o in u.road.vehicles if o is not ego and id(o) in ids]
+        else:
+            others = [o for o in u.road.vehicles if o is not ego and np.linalg.norm(np.asarray(o.position) - ego_pos) < 80.0]
+        # vehicles behind the ego in its own lane are not part of the gap it accepts
+        others = [o for o in others if not (o.lane_index == ego.lane_index
+                                            and ego.lane.local_coordinates(o.position)[0] < ego.lane.local_coordinates(ego_pos)[0])]
+        if not others:
+            return True
+        H, step, m = cfg.commit_gate_horizon, 0.5, cfg.commit_gate_margin
+        clear_ds = st.cz.s_exit - s_now + float(ego.LENGTH)
+        try:
+            ego_s = _route_samples(ego, clear_ds + 5.0, step)
+        except Exception:
+            return True
+        sweeps = []
+        for o in others:
+            spd = max(float(o.speed), 0.0)
+            try:
+                sweeps.append((o, spd, _route_samples(o, spd * H + 1.0, step)))
+            except Exception:
+                continue
+
+        def at(samples, x):
+            _, p, h = samples[min(int(round(x / step)), len(samples) - 1)]
+            return p, h
+
+        t, ds, ve, dt = 0.0, 0.0, v, 0.2
+        while t <= H and ds <= clear_ds:
+            p, h = at(ego_s, ds)
+            for o, spd, smp in sweeps:
+                q, qh = at(smp, spd * t)
+                if float(np.linalg.norm(p - q)) > 10.0:
+                    continue
+                if hw_utils.rotated_rectangles_intersect(
+                        (p, float(ego.LENGTH) + m, float(ego.WIDTH) + m, h),
+                        (q, float(getattr(o, "LENGTH", 5.0)) + m, float(getattr(o, "WIDTH", 2.0)) + m, qh)):
+                    return False
+            vn = min(ve + cfg.commit_gate_accel * dt, cfg.max_speed)
+            ds += 0.5 * (ve + vn) * dt
+            ve, t = vn, t + dt
+        return True
+
     def _apply_density_level(self, seed) -> None:
         """Variant A: draw this episode's traffic level from a seed-derived stream (the simulator RNG is untouched)."""
         self._density_level = None
@@ -339,6 +425,8 @@ class ContinuousRouteEnv(gym.Wrapper):
         a = float(np.clip(np.asarray(action, dtype=np.float32).reshape(-1)[0], -1.0, 1.0))
         if self.cfg.commit_clear_accel is not None:
             a = self._commit_clear(a)
+        if self.cfg.commit_gate:
+            a = self._commit_gate(a)
         _, _, terminated, truncated, info = self.env.step(np.asarray([a], dtype=np.float32))
         u = self.env.unwrapped
         ego = u.vehicle
