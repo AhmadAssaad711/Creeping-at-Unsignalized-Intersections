@@ -156,18 +156,23 @@ CSVs: `final/test/`, `ablations/<run>/selection/`.
 
 ## 6. Ablations (queue `ablations/launch2.sh`, 2 seeds each)
 
-| id | start | reward | warm-up | budget | status (2026-11-18 evening) |
+| id | start | reward | warm-up | budget | test, seed 0 / seed 1 (S / C / T %, 250 episodes; 2026-11-22) |
 |---|---|---|---|---|---|
-| C1 | creeping BC | base + creep | yes | 300k | done, tested |
-| C3 | stop-or-go BC | base + creep | yes | 300k | seed 0 tested; seed 1 training |
-| C5 | scratch | base + creep | – | 500k | training |
-| C1_noWarm | creeping BC | base + creep | no | 300k | queued |
-| C3_noWarm | stop-or-go BC | base + creep | no | 300k | queued |
-| C2 | stop-or-go BC | base | – | 300k | queued |
-| C4 | scratch | base | – | 500k | queued |
-| C6 | creeping BC | creep without the TTC conflict term | yes | 300k | queued |
-| A1–A4 | creeping BC | creep minus progress / time / comfort; terminal-only | yes | 300k | queued |
-| B1–B2 | creeping BC | creep with collision penalty 25 / 100 | yes | 300k | queued |
+| C1 | creeping BC | base + creep | yes | 300k | 87.2 / 6.0 / 6.8; 91.2 / 2.8 / 6.0 |
+| C3 | stop-or-go BC | base + creep | yes | 300k | 86.8 / 6.0 / 7.2; 84.4 / 12.4 / 3.2 |
+| C5 | scratch | base + creep | – | 500k | 95.6 / 4.4 / 0.0; seed 1 queued (resume) |
+| C1_noWarm | creeping BC | base + creep | no | 300k | 83.6 / 12.0 / 4.4; 85.6 / 3.2 / 11.2 |
+| C3_noWarm | stop-or-go BC | base + creep | no | 300k | 88.4 / 11.2 / 0.4; 87.2 / 8.8 / 4.0 |
+| C2 | stop-or-go BC | base | – | 300k | 91.2 / 8.8 / 0.0; 86.0 / 13.6 / 0.4 |
+| C4 | scratch | base | – | 500k | 70.0 / 30.0 / 0.0; seed 1 training |
+| C6 | creeping BC | creep without the TTC conflict term | yes | 300k | 82.4 / 16.8 / 0.8; 86.0 / 5.6 / 8.4 |
+| A1–A4 | creeping BC | creep minus progress / time / comfort; terminal-only | yes | 300k | queued (resume queue) |
+| B1–B2 | creeping BC | creep with collision penalty 25 / 100 | yes | 300k | queued (resume queue) |
+
+- From scratch, the creeping reward is decisive: C5 has 4.4 % collisions, C4 (base reward) 30.0 %.
+  With a BC start, the reward matters much less (C1 vs P, C3 vs C2).
+- Seed spread is large (e.g. C3 6.0 vs 12.4 %, C1_noWarm 12.0 vs 3.2 %). Two seeds cannot rank
+  the BC-start arms.
 
 Together with P (creeping BC, base reward) these give a 2 × 3 design over start (creeping BC /
 stop-or-go BC / scratch) × reward (base / creep), plus single-factor reward ablations.
