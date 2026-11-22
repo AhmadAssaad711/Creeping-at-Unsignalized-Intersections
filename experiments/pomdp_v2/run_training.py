@@ -72,6 +72,7 @@ TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
           "F": [("test_notok", dict(track_tokens="")), ("test_nophantom", dict(phantom_vehicle=False))]}
+ABLATE["F300"] = list(ABLATE["F"])     # follow-up to step 5 (3.13): what F300's lower collision rate comes from
 USAGE_SEEDS = list(range(490000, 490050))
 DOSES = (0.0, 0.25, 0.5, 0.75, 1.0)
 WINDOW_STEPS = 15                       # 3 s at 5 Hz, as in the probe
@@ -268,7 +269,8 @@ def summarize(out: Path, seeds):
     pairs = [("D", "E"), ("Dm", "E"), ("D", "E_tok"), ("D", "Dm_tok"), ("Dm_tok", "E_tok"), ("E", "E_tok"),
              ("E_tok_notok", "E_tok"), ("Dm_tok_notok", "Dm_tok"),
              ("D", "F"), ("E_tok", "F"), ("F_nophantom", "F"), ("F_notok", "F"),
-             ("D300", "F300"), ("D", "D300"), ("F", "F300")]
+             ("D300", "F300"), ("D", "D300"), ("F", "F300"),
+             ("F300_nophantom", "F300"), ("F300_notok", "F300")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:

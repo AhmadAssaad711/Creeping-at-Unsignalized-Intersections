@@ -1090,6 +1090,54 @@ envs, reward, selection and 250 test seeds. Only the budget changes: **300k step
 - **D300 and F300 both safer than at 100k, with no difference between them:** training under the
   POMDP helps, but the observations do not. The safety gain comes from experience, not information.
 
+
+**Results (2026-11-22).** Test seeds are the same 250 for every run. Discordant pairs are given as
+"first arm only : second arm only", pooled over seeds 0–2, with exact McNemar p.
+
+| run | success | collisions | timeouts |
+|---|---|---|---|
+| C frozen (MDP policy) | 89.6 % | 6.4 % | 4.0 % |
+| D300 seeds 0 / 1 / 2 | 88.8 / 88.8 / 87.6 | 6.8 / 4.0 / 7.2 | 4.4 / 7.2 / 5.2 |
+| F300 seeds 0 / 1 / 2 | 91.2 / 88.4 / 86.8 | 2.8 / 1.2 / 4.8 | 6.0 / 10.4 / 8.4 |
+| D300 mean | 88.4 % | 6.0 % | 5.6 % |
+| F300 mean | 88.8 % | 2.9 % | 8.3 % |
+
+| pair | collisions | timeouts | success |
+|---|---|---|---|
+| **Primary: D300 vs F300** | 39:16, **p 0.0027** | 23:43, p 0.019 | 46:49, p 0.84 |
+| D vs D300 | 31:37, p 0.54 | 36:22, p 0.087 | 42:50, p 0.47 |
+| F vs F300 | 34:21, p 0.10 | 52:44, p 0.48 | 59:80, p 0.09 |
+| C frozen vs F300 (descriptive) | 45:19, p 0.0016 | 23:55, p 0.0004 | 62:56, p 0.65 |
+| C frozen vs D300 (descriptive) | 41:38, p 0.82 | 20:32, p 0.13 | 59:50, p 0.44 |
+
+Holm over the two secondary tests: D vs D300 p 0.54, F vs F300 p 0.21.
+
+- **The primary test is positive: F300 is safer than D300.** The pre-registered reading applies: the
+  F observation helps once trained 3× longer, and F is the architecture to keep.
+- **The within-arm budget effects are not significant.** F300's mean collision rate (2.9 %) is lower
+  than F's (4.7 %), but 34:21 is p 0.10. D300 is not different from D.
+- **F300 is the first trained arm safer than the frozen MDP policy** (45:19). That comparison was not
+  pre-registered.
+- **The gain is a trade, not a success gain.**
+  - F300's extra timeouts (+43 −23 against D300) roughly equal the collisions it removes (−39 +16).
+  - Success is unchanged against D300 and against the frozen policy.
+  - F300 halves jerk (0.56 against 1.24 m/s³ for D300).
+  - F300 is more cautious. Whether it is better informed is the follow-up below.
+
+**Follow-up (registered 2026-11-22 before running): F300 usage ablations.** These are the same
+ablations as F's: each selected F300 checkpoint is re-tested on the 250 test seeds with one
+component removed.
+- `notok`: no track tokens.
+- `nophantom`: no phantom vehicle.
+- Pooled McNemar on collisions and timeouts against F300.
+
+Readings:
+- **notok raises collisions:** the tokens carry the safety gain. That is information.
+- **nophantom lowers timeouts and raises collisions:** the phantom carries it. That is caution
+  bought by assuming a hidden car.
+- **Neither changes collisions:** the gain is in the weights, from training under the POMDP with
+  these inputs, not in the inputs at test time.
+
 Output: `~/agv-artifacts/pomdp_v2/study_D/runs/{D300,F300}_seed*`.
 
 ### 3.14 Gap-acceptance gate (pre-registered 2026-11-22, before running)
