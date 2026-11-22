@@ -421,6 +421,32 @@ belief delivered through the interface the policy already has.
   4-step hold already covers 99 % of dropouts, so the Bayesian weighting has little to add under D.
   A Bayes-vs-hold difference, if any, belongs to D2.
 
+
+**Results (2026-11-22; 250 paired test episodes per seed).**
+
+| arm | collisions per seed (0 / 1 / 2) | mean | timeouts (mean) | without tokens: collisions per seed |
+|---|---|---|---|---|
+| E_tok | 4.0 / 5.2 / 5.6 % | 4.9 % | 8.0 % | 7.6 / 8.8 / 12.4 % |
+| Dm_tok | 4.4 / 4.4 / 4.0 % | 4.3 % | 7.5 % | 6.8 / 7.2 / 10.8 % |
+| D (ref.) | 4.8 / 3.2 / 7.6 % | 5.2 % | 7.5 % | — |
+
+- **Usage: strong in both arms.** Removing the tokens raises collisions sharply. E_tok without
+  tokens against E_tok: 50 : 15 (p < 0.0001). Dm_tok: 45 : 15 (p 0.0001). Timeouts fall without
+  them (11 : 36 and 4 : 34).
+- **Benefit: null on every pre-registered comparison** (pooled collisions, only first : only second):
+  - D vs E_tok (primary): 29 : 27, p 0.89;
+  - D vs Dm_tok: 34 : 27, p 0.44;
+  - Dm_tok vs E_tok: 24 : 29, p 0.58;
+  - E vs E_tok: 41 : 32, p 0.35.
+  - Secondary for step 4: E_tok vs F, 33 : 31, p 0.90.
+- **The same pattern as F (section 3.10).** Each token arm learns to rely on its tokens: take them
+  away and it is worse than D. Yet with the tokens it is no safer than D, which never had them. The
+  memory is used, but it substitutes for what D learns without it, rather than adding to it.
+- With the four trained arms (E, E_tok, Dm_tok, F) and the frozen control, the conclusion is
+  consistent: **no observation of the hidden traffic lowers collisions below D's, or below the
+  frozen MDP policy's, at this budget.** That matches the 3.8 diagnosis: about 90 % of the remaining
+  collisions are gap acceptances against traffic the ego could already see.
+
 ### 3.6 Why tokens recover less under bursty dropouts (pre-registered 2026-11-20, before running)
 
 Under D2, the best token arm (hold4, 7.5 %) stays far from perfect detection (2.2 %). Three hypotheses,
@@ -846,7 +872,8 @@ with one component removed. Pooled exact McNemar over seeds:
   tokens.
 - **The phantom is not used for safety.** Removing it leaves collisions unchanged (22 : 26) and raises
   timeouts (48 : 29). The phantom keeps F from waiting, rather than making it wait.
-- The secondary test F vs E_tok waits for the E_tok training.
+- **Secondary, E_tok vs F:** 33 : 31 (p 0.90). Phantom plus conflict-zone features add nothing on
+  top of the tokens.
 
 ### 3.11 Motion model for coasted tracks (pre-registered 2026-11-20, before running)
 
