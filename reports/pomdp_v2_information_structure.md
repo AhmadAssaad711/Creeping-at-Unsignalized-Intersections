@@ -1371,3 +1371,101 @@ seeds as F300. Only the budget differs: **600k steps**.
   curves and selection before reading anything else.
 
 Output: `~/agv-artifacts/pomdp_v2/study_D/runs/F600_seed*`.
+
+**Stopped 2026-11-22 22:00, before any result.** F600 training was stopped after about 45 min. No
+checkpoint past step 0 exists and no validation was run past step 0. The 3.16 question stays open;
+re-launching `train --arms F600` starts it from scratch. It was stopped so that 3.17 and 3.18 could
+run first: they ask whether the creeping reward is better under the POMDP, and whether creeping is
+information gathering.
+
+### 3.17 Reward under the POMDP: base vs creeping reward (pre-registered 2026-11-22, before training)
+
+**Why.** In the MDP the creeping reward decides the outcome from scratch, and barely matters from a
+creeping-BC start. Under the POMDP it has never been tested: every POMDP run so far used
+`w_creep = 1` and was initialised from C1 s1, which was itself trained with the creeping reward. So
+"the creeping reward is better under occlusion" is not yet supported by any result.
+
+**Arms.** All have the F observation (visibility and conflict-zone features, phantom vehicle, track
+tokens), `p_detect` 0.7, occlusion, the same envs, selection and 250 test seeds as step 5, and seeds
+0–2.
+
+| arm | init | reward | budget |
+|---|---|---|---|
+| FBC_creep | creeping BC (`continuous/bc/bc_policy.zip`), critic warm-up 15,360 | base + creeping (w_creep 1) | 300k, lr 1e-4 → 3e-5 |
+| FBC_base | creeping BC, critic warm-up | base only (w_creep 0) | 300k |
+| FS_creep | scratch | base + creeping | 500k, lr 3e-4 → 3e-5, no warm-up (as C4/C5) |
+| FS_base | scratch | base only | 500k |
+
+**Tests** (pooled exact McNemar over seeds, two-sided α 0.05, Holm over the two primaries):
+- **R1:** FBC_base vs FBC_creep, on success.
+- **R2:** FS_base vs FS_creep, on success.
+- Collisions and timeouts are reported with each test.
+
+Success is the endpoint because the base reward can fail by never crossing (C4 seed 1: 100 %
+timeouts). A collision-only test would score that as safe.
+
+Descriptive: FBC_creep vs FS_creep (does the teacher matter under occlusion?). The behaviour metrics
+of 3.18 (dwell, creep-zone speed) are reported for each arm.
+
+**Reading, fixed now.**
+- **R1 and/or R2 favour creep:** the creeping reward is better under the POMDP for that start. Its
+  advantage over the base reward under occlusion is then a result, not an assumption.
+- **R2 favours creep but R1 is null:** the reward matters only without a teacher, as in the MDP.
+- **Both null:** under the POMDP, the reward does not decide the outcome with either start.
+- **Base better:** the creeping term costs performance under occlusion. Report it as such.
+
+**Emergence check (descriptive, registered now).** In the MDP, PPO from scratch with the creeping
+reward drove the creep zone fast (about 9 m/s) and did not creep.
+- If FS_creep or FS_base drive the creep zone at under 5 m/s, PPO discovered slow approach under
+  occlusion without a teacher.
+- 3.18 then tests whether that slowing depends on occlusion.
+
+Output: `~/agv-artifacts/pomdp_v2/study_D/runs/{FBC,FS}_{creep,base}_seed*`.
+
+### 3.18 Is creeping information gathering? (pre-registered 2026-11-22, before running)
+
+**Why.** The geometry makes creeping informative: a unit test shows that a creeping ego detects a
+car that a waiting ego misses. That does not mean the *policy* creeps *for* information. C1 creeps
+because its teacher did. The test: if creeping serves to see, it must depend on whether there is
+anything hidden to see, and the commitment must depend on what creeping reveals.
+
+**Design.** Each policy is run twice on the same fresh seeds 580000–580299: occlusion on (as
+trained) and occlusion off (corner building removed). Everything else is unchanged, including
+p_detect 0.7 and the sensor range.
+- **Policies:** C1 s1 frozen (MDP-trained, the teacher's creeping) and F300 seeds 0–2 (trained
+  under occlusion).
+- The 3.17 arms are added when trained, with the same seeds and analysis.
+- **Per episode:**
+  - **dwell:** time from s − s_entry = −12 m to commitment;
+  - **creep-zone speed:** mean speed over [−12, 0) m;
+  - commitment time and position;
+  - outcome.
+- **Reveal analysis (occlusion on only):**
+  - the first step at which contiguous visibility along road 1 reaches 40 m;
+  - whether a road-1 vehicle is detected at that step;
+  - the time from that step to commitment.
+- Script: `experiments/pomdp_v2/creep_info.py`. Output: `~/agv-artifacts/pomdp_v2/creep_info/`.
+
+**Tests.**
+- **I1 (primary):** for each F300 seed, occlusion on vs off on dwell, Wilcoxon signed-rank paired by
+  episode seed. The prediction is longer dwell with occlusion; the test is two-sided.
+- **I2 (primary):** the interaction. Each F300 seed's (on − off) dwell difference against C1's, paired
+  by episode seed (Wilcoxon). Is the occlusion dependence learned under the POMDP, beyond what the
+  teacher-derived policy already shows?
+- **I3 (primary):** reveal contingency. With occlusion on, is time from reveal to commitment shorter
+  when the revealed approach is empty than when a car is detected? One-sided Mann–Whitney, per
+  policy.
+- Holm within each of I1, I2 and I3 over the three F300 seeds. C1's I1 and I3 are reported as the
+  reference.
+
+**Reading, fixed now.**
+- **I1 and I2 positive:** the POMDP-trained policy creeps longer when the approach is hidden, more
+  than C1 does. Creeping has become partly information gathering through training under occlusion.
+- **I1 positive for F300 and for C1, I2 null:** the occlusion dependence is already in the
+  teacher-derived policy. Its creeping reacts to visibility, but training did not add to it.
+- **I1 null:** dwell does not depend on whether anything is hidden. Creeping is a fixed habit of
+  approach, not information gathering, whatever the geometry allows.
+- **I3 positive:** commitment follows what creeping reveals (go when empty, wait when occupied). That
+  is the second half of information gathering. **I3 null:** the policy does not condition its commit
+  on the revealed approach at the moment of reveal.
+- Information gathering is claimed only if I1 and I3 are both positive.

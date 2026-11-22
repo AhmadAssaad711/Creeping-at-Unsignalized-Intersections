@@ -160,20 +160,25 @@ CSVs: `final/test/`, `ablations/<run>/selection/`.
 |---|---|---|---|---|---|
 | C1 | creeping BC | base + creep | yes | 300k | 87.2 / 6.0 / 6.8; 91.2 / 2.8 / 6.0 |
 | C3 | stop-or-go BC | base + creep | yes | 300k | 86.8 / 6.0 / 7.2; 84.4 / 12.4 / 3.2 |
-| C5 | scratch | base + creep | – | 500k | 95.6 / 4.4 / 0.0; seed 1 queued (resume) |
+| C5 | scratch | base + creep | – | 500k | 95.6 / 4.4 / 0.0; seed 1 stopped (see below) |
 | C1_noWarm | creeping BC | base + creep | no | 300k | 83.6 / 12.0 / 4.4; 85.6 / 3.2 / 11.2 |
 | C3_noWarm | stop-or-go BC | base + creep | no | 300k | 88.4 / 11.2 / 0.4; 87.2 / 8.8 / 4.0 |
 | C2 | stop-or-go BC | base | – | 300k | 91.2 / 8.8 / 0.0; 86.0 / 13.6 / 0.4 |
 | C4 | scratch | base | – | 500k | 70.0 / 30.0 / 0.0; 0.0 / 0.0 / 100.0 |
 | C6 | creeping BC | creep without the TTC conflict term | yes | 300k | 82.4 / 16.8 / 0.8; 86.0 / 5.6 / 8.4 |
-| A1–A4 | creeping BC | creep minus progress / time / comfort; terminal-only | yes | 300k | queued (resume queue) |
-| B1–B2 | creeping BC | creep with collision penalty 25 / 100 | yes | 300k | queued (resume queue) |
+| A1–A4 | creeping BC | creep minus progress / time / comfort; terminal-only | yes | 300k | A1 s0 trained, untested; A1 s1 at 50k; A2–A4 stopped (see below) |
+| B1–B2 | creeping BC | creep with collision penalty 25 / 100 | yes | 300k | stopped (see below) |
 
 - From scratch, the creeping reward is decisive: C5 has 4.4 % collisions, C4 (base reward) 30.0 %.
   C4's second seed never learns to cross: its selected checkpoint times out on every test episode.
   With a BC start, the reward matters much less (C1 vs P, C3 vs C2).
 - Seed spread is large (e.g. C3 6.0 vs 12.4 %, C1_noWarm 12.0 vs 3.2 %). Two seeds cannot rank
   the BC-start arms.
+- **Queue stopped 2026-11-22 22:00**, so the CPU could go to POMDP sections 3.17 and 3.18:
+  - A1 s0 has finished training (300k, `final.zip`), but its test was interrupted.
+  - A1 s1 was at 50k steps.
+  - C5 s1, A2–A4 and B1–B2 had only the partial checkpoints left by the 11-20 shutdown.
+  - `resume_queue.sh` resumes every run from its last checkpoint and skips runs already tested.
 
 Together with P (creeping BC, base reward) these give a 2 × 3 design over start (creeping BC /
 stop-or-go BC / scratch) × reward (base / creep), plus single-factor reward ablations.

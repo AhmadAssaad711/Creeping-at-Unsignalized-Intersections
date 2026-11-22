@@ -70,7 +70,18 @@ ARMS["F300"] = dict(ARMS["F"])
 BUDGET = {"D300": dict(timesteps=300_000), "F300": dict(timesteps=300_000)}   # overrides of RS.TRAIN
 # Section 3.16: does the budget trend continue? F at 600k.
 ARMS["F600"] = dict(ARMS["F"])
-BUDGET["F600"] = dict(timesteps=600_000)
+BUDGET["F600"] = dict(timesteps=600_000)  # stopped 2026-11-22 22:00 after ~45 min (no checkpoint past step 0); superseded by 3.17/3.18
+# Section 3.17: reward under the POMDP. F observation; creeping-BC start (300k) or scratch (500k, lr 3e-4,
+# no critic warm-up, as C4/C5); base reward (w_creep 0) against base + creeping (w_creep 1).
+BC_INIT = Path.home() / "agv-artifacts" / "continuous" / "bc" / "bc_policy.zip"
+INIT_OF = {}
+for _r, _w in (("creep", 1.0), ("base", 0.0)):
+    ARMS[f"FBC_{_r}"] = dict(ARMS["F"], w_creep=_w)
+    BUDGET[f"FBC_{_r}"] = dict(timesteps=300_000)
+    INIT_OF[f"FBC_{_r}"] = BC_INIT
+    ARMS[f"FS_{_r}"] = dict(ARMS["F"], w_creep=_w)
+    BUDGET[f"FS_{_r}"] = dict(timesteps=500_000, lr_start=3e-4, critic_warmup_steps=0)
+    INIT_OF[f"FS_{_r}"] = None
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
@@ -96,8 +107,8 @@ def train(out: Path, seeds, arms, jobs: int):
         if (d / "final.zip").exists():
             print(f"skip {d.name} (final.zip exists)")
             continue
-        cmd = [sys.executable, str(RS.CREEP / "runners" / "run_continuous_ppo.py"), "--init", str(RS.INIT), "--out", str(d),
-               "--seed", str(seed)] + [x for k, v in dict(RS.TRAIN, **BUDGET.get(arm, {})).items() for x in (f"--{k.replace('_', '-')}", str(v))] \
+        init = INIT_OF.get(arm, RS.INIT)
+        cmd = [sys.executable, str(RS.CREEP / "runners" / "run_continuous_ppo.py")] + (["--init", str(init)] if init else [])             + ["--out", str(d), "--seed", str(seed)] + [x for k, v in dict(RS.TRAIN, **BUDGET.get(arm, {})).items() for x in (f"--{k.replace('_', '-')}", str(v))] \
             + RS.cfg_args(run_cfg(arm)) + ["--resume"]   # continues an interrupted run from its last checkpoint
         todo.append((d, cmd))
     running = []
@@ -274,7 +285,8 @@ def summarize(out: Path, seeds):
              ("D", "F"), ("E_tok", "F"), ("F_nophantom", "F"), ("F_notok", "F"),
              ("D300", "F300"), ("D", "D300"), ("F", "F300"),
              ("F300_nophantom", "F300"), ("F300_notok", "F300"),
-             ("F300", "F600"), ("F", "F600")]
+             ("F300", "F600"), ("F", "F600"),
+             ("FBC_base", "FBC_creep"), ("FS_base", "FS_creep"), ("FBC_creep", "FS_creep")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:
