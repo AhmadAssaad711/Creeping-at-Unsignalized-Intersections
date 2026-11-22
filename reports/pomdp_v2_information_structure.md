@@ -1162,3 +1162,49 @@ arm, plus 40 of its non-collision seeds:
   the lever.
 
 Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_gate/`.
+
+**Results, G1 and G2 (seeds 570000–570599; G3 still running).** Cells are discordant pairs, in the
+form "first arm only : second arm only", with exact McNemar p.
+
+| arm | success | collisions | timeouts | time, both succeed (s) |
+|---|---|---|---|---|
+| full | 84.5 % | 3.7 % | 11.8 % | 15.0 |
+| full_gate | 71.0 % | 3.7 % | 25.3 % | 15.7 |
+| full_gate_clear | 81.5 % | 10.3 % | 8.2 % | 15.5 |
+
+| pair | collisions | timeouts | success |
+|---|---|---|---|
+| **G1** full vs full_gate | 12:12, p 1.0 | 12:93, p 1e-16 | 99:18, p 1e-14 |
+| **G2** full vs full_gate_clear | 9:49, **p 9e-8** (harm) | 47:25, p 0.013 | 53:35, p 0.07 |
+| full_gate vs full_gate_clear (descriptive) | 2:42 | 103:0 | 11:74 |
+
+- **G1 is null, and the gate costs a lot.** It removes 12 collisions and adds 12. Of the 12 it
+  removes, 3 become timeouts. The added timeouts are 93.
+- **G2 is significant in the wrong direction.** Gate + clear more than doubles collisions. No
+  pre-registered reading covered harm.
+- **The calibration did not transfer.** On the 40 non-collision calibration seeds, gate + clear
+  added 1 collision; on fresh seeds it adds 49 in 600. Forty seeds were too few to see an 8 % rate.
+
+**Mechanism (step traces of 570046 and 570095, `experiments/pomdp_v2/gate_trace.py`).**
+- **Every collision the gate adds is a crawl-in.** All 12 commit at 0.04–0.25 m/s; 8 of the 12
+  partners come from `ir1`.
+  - The gate brakes the ego to a stop at the zone edge.
+  - It then allows the commitment from near standstill.
+  - The crossing that follows is long, and the constant-speed sweep is weakest over a long crossing.
+- **The clear floor turns mutual-yield deadlocks into crashes.**
+  - In both traces, a vehicle turning out of `ir1` brakes and stops in the ego's path, yielding to
+    the ego.
+  - The policy itself then brakes (−0.4 to −0.6). The +1 m/s² floor overrides it and drives the ego
+    into the stopped vehicle.
+  - Without the floor, the same episode is a timeout: both vehicles wait. This is consistent with
+    3.8, where clear-only raised collisions on fresh seeds.
+- **Many timeouts in `full` are such deadlocks.** 47 of them turn into crashes or arrivals once the
+  floor forbids the policy to wait.
+
+**Reading.** This is the pre-registered "all null" reading, plus one harm. The remaining collisions
+are interactions: other vehicles slow down or yield in reaction to the ego, which a constant-speed,
+own-route sweep cannot represent. A better one-step decision rule on the current prediction is not
+the lever. The candidate levers, not yet tested:
+- prediction that models the reaction of other vehicles (yielding, IDM-style response to the ego);
+- or a policy that keeps the right to brake after committing, with a way to break deadlocks other
+  than forcing through.
