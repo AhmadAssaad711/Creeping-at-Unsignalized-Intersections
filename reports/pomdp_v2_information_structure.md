@@ -1091,3 +1091,74 @@ envs, reward, selection and 250 test seeds. Only the budget changes: **300k step
   POMDP helps, but the observations do not. The safety gain comes from experience, not information.
 
 Output: `~/agv-artifacts/pomdp_v2/study_D/runs/{D300,F300}_seed*`.
+
+### 3.14 Gap-acceptance gate (pre-registered 2026-11-22, before running)
+
+**Why.** Steps 3–4 show that no observation of hidden traffic makes a trained policy safer than D or
+than the frozen MDP policy. Section 3.8 found that about 90 % of the remaining collisions are gap
+acceptances against traffic the ego could already see. The test here targets that decision directly,
+zero-shot, with the frozen C1 s1 policy. It is a diagnostic upper bound, not a deployable design: the
+gate reads each vehicle's planned route (intent oracle), and it is a hard shield.
+
+**Gate** (`commit_gate`, `route_continuous.py`).
+- It acts on the step on which the policy's action would commit the ego (it can no longer stop before
+  the conflict zone braking at 6 m/s²).
+- It sweeps the plan "commit now, then clear at +1 m/s²" until the ego's tail leaves the zone, at
+  most 8 s. The sweep is against every vehicle's footprint, moving at constant speed along its own
+  route; both footprints are inflated by 1 m.
+- If the sweeps overlap, the ego instead brakes to stop before the zone.
+- Mode `all` uses every vehicle within 80 m. Mode `detected` uses only the vehicles detected this
+  step.
+- `+ clear`: after a commitment the gate allowed, the commanded acceleration is at least +1 m/s² until
+  the zone exit (section 3.8's `commit_clear_accel`). The ego then executes the plan the gate checked.
+
+**Calibration (on used seeds, not confirmatory).** The 18 collision seeds of section 3.8's `full`
+arm, plus 40 of its non-collision seeds:
+
+| arm | collisions, 18 collision seeds | timeouts, 18 collision seeds | collisions, 40 others | timeouts, 40 others |
+|---|---|---|---|---|
+| full | 18 | 0 | 0 | 2 |
+| gate | 9 | 5 | 0 | 5 |
+| gate, other vehicles may also accelerate (+1.5 m/s²) | 9 | 6 | 0 | 10 |
+| gate + clear | 11 | 2 | 1 | 2 |
+| clear only | 15 | 0 | 1 | 0 |
+
+- The acceleration hypothesis was dropped: it buys no collisions and doubles the timeouts.
+- In 4 of the 9 collisions the gate left in place, it never fired. The ego committed fast (4–7.7 m/s)
+  into a gap the clearing plan would have used, then braked inside the zone. That motivated "gate +
+  clear".
+- Collision seeds selected this way regress: even "clear only", which raises collisions on fresh
+  seeds (section 3.8), drops from 18 to 15 here. Only the fresh-seed test counts.
+
+**Test.** Frozen C1 s1, fresh seeds **570000–570599**, 600 paired episodes.
+- Arms:
+  - `full` (perfect detection);
+  - `full_gate` (gate, mode `all`);
+  - `full_gate_clear` (gate `all` + clear);
+  - `none` (p_detect 0.7, no tokens);
+  - `none_gate_clear` (gate `detected` + clear).
+- Collisions, exact McNemar, Holm over three, two-sided α = 0.05:
+  - **G1** full vs full_gate;
+  - **G2** full vs full_gate_clear;
+  - **G3** none vs none_gate_clear.
+- Timeouts (McNemar), success and time to arrive are reported with each test.
+- full_gate vs full_gate_clear and none_gate_clear vs full are descriptive.
+
+**Reading, fixed now.**
+- **G1/G2 positive with a timeout rise of at most the collisions removed:** gap acceptance is the
+  lever, and the remaining collision floor is a decision problem, not an information one.
+  - The deployable path is to make the policy *learn* the gate. Options: a commit-time conflict
+    feature with a matching reward term, or the gate as a training-time shield, then removed.
+  - The intent oracle must be replaced by a route-agnostic prediction (every lane a vehicle could
+    take).
+- **G1 positive but G2 null, or the reverse:** says whether the stall after commitment is part of
+  the failure.
+- **G3 positive:** the gate works from what the ego detects, with p_detect 0.7; the information is
+  there, the decision is the problem.
+- **G3 null while G2 positive:** missed detections defeat a one-step gate; memory of the
+  detections (tokens) would then have to feed the gate.
+- **All null:** the collisions come from behaviour the constant-speed sweep cannot predict
+  (vehicles that start, turn or yield late). Better prediction, not a better decision rule, is then
+  the lever.
+
+Output: `~/agv-artifacts/pomdp_v2/zero_shot_tokens_gate/`.

@@ -42,6 +42,12 @@ BRACKET DECOMPOSITION (pre-registered 2026-11-21, before running; report section
 D2_bracket_dup (two identical tokens: a_fast = a_slow = 0), D2_bracket_fast (+1 / 0), D2_bracket_slow (0 / -2),
 D2_holdinf_bracket (+1 / -2). Tests (collisions, exact McNemar, Holm over three): T1 lane vs dup (duplication);
 T2 dup vs slow (the braking copy); T3 dup vs fast (the accelerating copy).
+GAP-ACCEPTANCE GATE (pre-registered 2026-11-22, before running; report section 3.14): fresh seeds 570000-570599,
+arms full / full_gate / full_gate_clear (perfect detection, gate over every vehicle within 80 m) and none /
+none_gate_clear (p_detect 0.7, gate over the vehicles detected this step). Gate settings fixed on the used
+seeds of section 3.8 (commit_gate_accel 1, margin 1 m, horizon 8 s, constant speed; clearing floor +1 m/s2).
+Tests (collisions, exact McNemar, Holm over three): G1 full vs full_gate; G2 full vs full_gate_clear;
+G3 none vs none_gate_clear. Timeouts are reported with every test.
 
   python zero_shot_tokens.py summarize [--out ...]
 """
@@ -106,6 +112,12 @@ ARMS.update({
     "D2_bracket_fast": dict(ARMS["D2_holdinf_bracket"], track_a_fast=1.0, track_a_slow=0.0),
     "D2_bracket_slow": dict(ARMS["D2_holdinf_bracket"], track_a_fast=0.0, track_a_slow=2.0),
 })
+# gap-acceptance gate (report section 3.14): refuse a commitment whose commit-and-clear sweep meets a vehicle
+ARMS.update({
+    "full_gate": dict(FULL, commit_gate="all"),
+    "full_gate_clear": dict(FULL, commit_gate="all", commit_clear_accel=1.0),
+    "none_gate_clear": dict(D, commit_gate="detected", commit_clear_accel=1.0),
+})
 
 
 def _one(args):
@@ -154,7 +166,9 @@ def summarize(out: Path):
               ("D2_holdinf", "D2_holdinf_bracket"), ("D2_holdinf", "D2_holdinf_lane"), ("D2_holdinf_lane", "D2_holdinf_bracket"),
               ("D2_holdinf_bracket", "D2_holdinf_oracle"), ("D2_holdinf_bracket", "full"),
               ("D2_holdinf_lane", "D2_bracket_dup"), ("D2_bracket_dup", "D2_bracket_slow"), ("D2_bracket_dup", "D2_bracket_fast"),
-              ("D2_bracket_dup", "D2_holdinf_bracket")]
+              ("D2_bracket_dup", "D2_holdinf_bracket"),
+              ("full", "full_gate"), ("full", "full_gate_clear"), ("none", "none_gate_clear"), ("full_gate", "full_gate_clear"),
+              ("none_gate_clear", "full")]
     for a, b in pairs:
         if a not in eps or b not in eps:
             continue

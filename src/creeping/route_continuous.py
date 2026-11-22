@@ -116,6 +116,7 @@ class ContinuousRouteConfig:
     commit_gate_accel: float = 1.0     # ego clearing acceleration assumed by the gate [m/s2]
     commit_gate_margin: float = 1.0    # footprint inflation (length and width) [m]
     commit_gate_horizon: float = 8.0   # longest sweep [s]
+    commit_gate_other_accel: float = 0.0  # > 0: also sweep each vehicle accelerating at this rate [m/s2] (to 10 m/s)
     memory_frames: int = 0             # Dm baseline: + memory_frames x 21 per-cell detection values of the previous steps
     belief_filter: str = "v1"          # "v1" (ideal sensing) | "bayes": missed-detection likelihood (1 - f*pd), renormalised per cell
     belief_p_detect: float | None = None  # detection probability assumed by the bayes filter; None = p_detect
@@ -382,13 +383,23 @@ class ContinuousRouteEnv(gym.Wrapper):
             ego_s = _route_samples(ego, clear_ds + 5.0, step)
         except Exception:
             return True
+        v_cap = 10.0
+        hyps = [0.0] + ([cfg.commit_gate_other_accel] if cfg.commit_gate_other_accel > 0 else [])
+
+        def travelled(spd, acc, t):
+            if acc <= 0 or spd >= v_cap:
+                return spd * t
+            t_c = (v_cap - spd) / acc
+            return spd * t + 0.5 * acc * t * t if t <= t_c else spd * t_c + 0.5 * acc * t_c * t_c + v_cap * (t - t_c)
+
         sweeps = []
         for o in others:
             spd = max(float(o.speed), 0.0)
             try:
-                sweeps.append((o, spd, _route_samples(o, spd * H + 1.0, step)))
+                smp = _route_samples(o, max(travelled(spd, acc, H) for acc in hyps) + 1.0, step)
             except Exception:
                 continue
+            sweeps += [(o, spd, acc, smp) for acc in hyps]
 
         def at(samples, x):
             _, p, h = samples[min(int(round(x / step)), len(samples) - 1)]
@@ -397,8 +408,8 @@ class ContinuousRouteEnv(gym.Wrapper):
         t, ds, ve, dt = 0.0, 0.0, v, 0.2
         while t <= H and ds <= clear_ds:
             p, h = at(ego_s, ds)
-            for o, spd, smp in sweeps:
-                q, qh = at(smp, spd * t)
+            for o, spd, acc, smp in sweeps:
+                q, qh = at(smp, travelled(spd, acc, t))
                 if float(np.linalg.norm(p - q)) > 10.0:
                     continue
                 if hw_utils.rotated_rectangles_intersect(
