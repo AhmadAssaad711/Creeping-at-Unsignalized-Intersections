@@ -1138,6 +1138,30 @@ Readings:
 - **Neither changes collisions:** the gain is in the weights, from training under the POMDP with
   these inputs, not in the inputs at test time.
 
+
+**Follow-up results (F300 usage ablations, 250 test seeds × 3).** Pairs are "ablated only : F300
+only", pooled.
+
+| variant | collisions (seeds 0 / 1 / 2) | mean timeouts | collisions vs F300 | timeouts vs F300 | success vs F300 |
+|---|---|---|---|---|---|
+| F300 | 2.8 / 1.2 / 4.8 % | 8.3 % | | | |
+| no tokens | 10.0 / 8.8 / 10.8 % | 4.3 % | 59:7, **p 2e-11** | 5:35, p 1e-6 | 22:44, p 0.009 |
+| no phantom | 6.4 / 4.8 / 5.6 % | 7.1 % | 38:18, **p 0.011** | 32:41, p 0.35 | 49:60, p 0.34 |
+
+- **The tokens carry most of the gain.** This is the first pre-registered reading.
+  - Without them, collisions triple and the extra timeouts disappear.
+  - Success also falls. The tokens buy safe arrivals as well as caution.
+- **The phantom also contributes** (38:18), without a significant timeout change. It does not match
+  the second reading's "caution only" pattern.
+- **Caveat: removing an input the policy was trained with is also a distribution shift.**
+  - No-token F300 (9.9 %) is worse than D300 (6.0 %), which never had tokens. So part of the 59:7 is
+    the shift, not lost information.
+  - The defensible statement: F300's policy relies on the tokens, and with them it is safer than an
+    equally trained policy without them (the primary test, 39:16).
+- **Comparison with F at 100k:** F's notok split was 30:10. At 3× the budget it is 59:7. The longer
+  training made the policy lean on the tokens much more. This fits the step-5 premise that 100k was
+  too short to learn to use them.
+
 Output: `~/agv-artifacts/pomdp_v2/study_D/runs/{D300,F300}_seed*`.
 
 ### 3.14 Gap-acceptance gate (pre-registered 2026-11-22, before running)
