@@ -1218,3 +1218,54 @@ the lever. The candidate levers, not yet tested:
 - prediction that models the reaction of other vehicles (yielding, IDM-style response to the ego);
 - or a policy that keeps the right to brake after committing, with a way to break deadlocks other
   than forcing through.
+
+### 3.15 Collision anatomy on the gate-test seeds (descriptive, after 3.14)
+
+Every collision of `full` (22) and `none` (58) on seeds 570000–570599 was replayed.
+
+**Method.**
+- Script: `experiments/pomdp_v2/partner_kin.py`; per-collision rows go to
+  `zero_shot_tokens_gate/partner_kin_<arm>.csv`.
+- The partner is the crashed vehicle nearest the ego.
+- Speeds are compared 2 s before impact and on the step before impact. "Braking" means a drop of more
+  than 1 m/s (partner) or more than 0.5 m/s (ego); "stopped" means below 0.5 m/s.
+- `partner_origin` in the eval summaries is the first node of the partner's *remaining* route, so it
+  names where the partner is, not where it started. The census below uses it with that meaning.
+
+**`full` (22 collisions), partner kinematics × ego kinematics:**
+
+| partner \ ego | braking | moving | stopped | total |
+|---|---|---|---|---|
+| braking | 6 | 1 | 1 | 8 |
+| moving | 5 | 1 | 3 | 9 |
+| stopped | 0 | 1 | 4 | 5 |
+| total | 11 | 3 | 8 | 22 |
+
+**`none` (58):** the ego is braking or stopped in 31 of them. The partner is braking or stopped in 36.
+
+**Groups in `full`:**
+- **5 rear-ends.** A follower on `o0→ir0` hits the ego while it brakes or stands near the zone
+  entry (ego position from s_entry −2.2 to +1.7 m). In `none` there are 13, and 14 hits by vehicles on `il0→o0`.
+- **6 hits by vehicles on `il0→o0`.** Each is cruising at 6–10 m/s, leaving the intersection into
+  the ego's own road. The ego is 1.1–1.5 m into the zone and braking: it has nosed in, then
+  hesitated.
+- **About 7 contacts with stopped or turning vehicles.** Both cars are slow, usually inside the zone.
+- **Only about 4 conflicts with moving cross traffic,** the case the gate was designed for.
+- **The ego is inside the zone's s-range at impact in 17 of 22** (`none`: 45 of 58).
+
+**Census over every pomdp_v2 evaluation (2 322 collisions):**
+- 50 % of partners are on lanes leaving road 1, the stream that the belief, the approach model and
+  the occlusion cells describe;
+- 23 % `ir2`, 17 % `ir3`, 7 % `ir0` (road 0, the ego's own road), 3 % `il1`.
+
+**Reading.**
+- **Most collisions are hesitation inside or at the zone, not fast gap acceptance.** In 19 of 22,
+  the ego is braking or stopped. Half the partners are themselves braking or stopped. This is the
+  interaction pattern of 3.14: both agents react to each other.
+- **The information layer covers only half the partners.** The other half come from streams that
+  layer does not model, and those streams are already visible to the ego.
+- Information about road 1 alone therefore cannot remove more than about half the collisions, which
+  fits the nulls of steps 3–4.
+- **What a fix would have to change:** the commitment behaviour itself (no braking after nosing
+  in, and no stopping where a follower or exiting traffic will hit the ego), with prediction of
+  agents that react to the ego.
