@@ -68,6 +68,9 @@ ARMS = {
 ARMS["D300"] = dict(ARMS["D"])
 ARMS["F300"] = dict(ARMS["F"])
 BUDGET = {"D300": dict(timesteps=300_000), "F300": dict(timesteps=300_000)}   # overrides of RS.TRAIN
+# Section 3.16: does the budget trend continue? F at 600k.
+ARMS["F600"] = dict(ARMS["F"])
+BUDGET["F600"] = dict(timesteps=600_000)
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
@@ -270,7 +273,8 @@ def summarize(out: Path, seeds):
              ("E_tok_notok", "E_tok"), ("Dm_tok_notok", "Dm_tok"),
              ("D", "F"), ("E_tok", "F"), ("F_nophantom", "F"), ("F_notok", "F"),
              ("D300", "F300"), ("D", "D300"), ("F", "F300"),
-             ("F300_nophantom", "F300"), ("F300_notok", "F300")]
+             ("F300_nophantom", "F300"), ("F300_notok", "F300"),
+             ("F300", "F600"), ("F", "F600")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:

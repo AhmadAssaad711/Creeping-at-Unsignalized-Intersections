@@ -1341,3 +1341,33 @@ Every collision of `full` (22) and `none` (58) on seeds 570000–570599 was repl
 - **What a fix would have to change:** the commitment behaviour itself (no braking after nosing
   in, and no stopping where a follower or exiting traffic will hit the ego), with prediction of
   agents that react to the ego.
+
+### 3.16 Budget dose for F: F600 (pre-registered 2026-11-22, before training)
+
+**Why.** Two results point the same way:
+- F's mean collision rate falls from 4.7 % at 100k to 2.9 % at 300k (34:21, p 0.10, not
+  significant).
+- Its reliance on the tokens grows: the no-token split is 30:10 at 100k and 59:7 at 300k.
+
+If the policy is still learning to use the tokens at 300k, a longer run should be safer again.
+
+**Arm.** F600 has the same observation, init (C1 s1 final), envs, reward, selection and 250 test
+seeds as F300. Only the budget differs: **600k steps**.
+- The learning-rate schedule (1e-4 → 3e-5) stretches over the run, and validations stay every 25k.
+- Seeds 0–2.
+
+**Tests** (pooled exact McNemar, collisions, two-sided, α 0.05):
+- **Primary:** F300 vs F600.
+- **Secondary (descriptive):** F vs F600; F600 against the frozen control.
+- Timeouts and success are reported with each test. A collision gain that is all converted into
+  timeouts (success unchanged) is reported as caution, not as improvement.
+
+**Reading, fixed now.**
+- **F600 safer than F300 with success not lower:** the trend continues. Budget is a lever for F,
+  and the next run should go longer or train from scratch under the POMDP.
+- **F600 ≈ F300:** the gain saturates between 100k and 300k fine-tuning. The remaining collisions
+  (the hesitation and interaction groups of 3.15) need a change of formulation, not more training.
+- **F600 less safe than F300:** overtraining or instability. In that case, check the validation
+  curves and selection before reading anything else.
+
+Output: `~/agv-artifacts/pomdp_v2/study_D/runs/F600_seed*`.
