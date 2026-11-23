@@ -1629,3 +1629,32 @@ C4 s1 is excluded because it times out on 100 % of episodes when fully observed,
 - **Negative:** the creeping policies are hurt more. Report it.
 
 **Caveat.** The groups differ in teacher as well as in reward. Q1 is a statement about creeping *behaviour*, not about the reward alone; 3.20 isolates the reward.
+
+#### 3.21 Results (2026-11-23)
+
+| policy | group | success on / off | collisions on / off | discordant (success) | p | creep-zone speed on (m/s) | visible at commit, on (m) |
+|---|---|---|---|---|---|---|---|
+| C1 s1 | creeping | 87.5 / 89.0 | 4.0 / 2.5 | 4:7 | 0.55 | 3.2 | 47.4 |
+| C5 s0 | creeping | 96.0 / 96.0 | 3.5 / 3.5 | 4:4 | 1.0 | 4.0 | 45.8 |
+| C2 s0 | non-creeping | 91.0 / 90.5 | 9.0 / 9.0 | 3:2 | 1.0 | 7.3 | 28.7 |
+| C2 s1 | non-creeping | 87.0 / 84.5 | 12.0 / 14.5 | 5:0 | 0.06 | 8.2 | 21.2 |
+| C4 s0 | non-creeping | 76.5 / 65.5 | 23.5 / 34.5 | 28:6 | 3e-5 | 8.5 | 19.0 |
+
+**Q1:** success (occlusion on − off), non-creeping minus creeping: **+0.054 [+0.026, +0.083], p 0.0002**.
+
+**Sign note.** The pre-registration defined the cost as (on − off) but described a positive Q1 as "non-creeping policies lose more". With (on − off), a positive value means the reverse. The numbers leave no doubt about the direction:
+- The non-creeping policies do **not** lose under occlusion; C4 s0 even does better (collisions 34.5 → 23.5 %).
+- The creeping policies are unchanged.
+- **Under the pre-registered readings this is the "negative" case.** Occlusion as formulated hurts the policies that do not creep no more than those that do.
+
+**What the behaviour shows.**
+- **The non-creeping policies commit nearly blind.** They cross at 7–8.5 m/s, with only 19–29 m of the approach visible at commitment (47 m without the building). They do this without more collisions.
+- **So committing blind is not punished in this scenario.** A vehicle hidden at the moment of commitment does not reach the conflict zone before the ego has cleared it.
+- **The fewer collisions of C4 s0 under occlusion** are consistent with the collision anatomy of 3.15: crashes come from hesitating in the zone. A policy that sees fewer cars hesitates less.
+- **This is a property of the scenario, not of the policies.** Creeping can only pay off where blind commitment is dangerous, and with the current geometry, traffic speed and NPC behaviour, it is not.
+
+**Consequence for 3.20.** 3.20 uses the same occlusion. Its occlusion-off control will show the same thing for policies trained from scratch. A positive P2 is unlikely in this scenario, whatever the reward does.
+
+**Next (to be pre-registered separately).** The main question needs a scenario in which occlusion is a real hazard. The design step:
+- **Manipulation check:** a non-creeping policy must collide more with occlusion than without.
+- **Choosing the scenario:** the geometry and traffic speed are set from a sight-distance criterion: the visible distance at the stop line is less than the distance an approaching car covers while the ego crosses. They are not tuned on the outcome of the creep-vs-base comparison.
