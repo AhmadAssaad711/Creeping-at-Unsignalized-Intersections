@@ -1594,3 +1594,38 @@ The raw rates are on the support. The pre-registered fit gives OR 0.83 / 1.13 / 
 **Caveats, fixed now.**
 - In the MDP, the scratch base reward was bimodal: one seed crashed 30 % of the time, the other timed out 100 %. With three seeds, the per-seed results are always shown. If seeds disagree in direction, that is stated, whatever the pooled test says.
 - The pooled McNemar treats the three training seeds as fixed. It is a statement about these policies, not about the training procedure.
+
+### 3.21 Zero-shot: fully observed policies with and without creeping, dropped into the occluded intersection (pre-registered 2026-11-23, before running)
+
+**Why.** This is a quick first answer to the main question, while 3.20 trains. The policies of the continuous MDP study were all trained with full observability. Some of them creep and some do not. The test: put each one into the same intersection with the corner building, and measure how much it loses.
+- If creeping is what makes a left turn safe when the view is blocked, the policies that do not creep should lose more.
+- This does not replace 3.20, where policies are *trained* under occlusion. It measures the cost of deploying a non-creeping policy where the view is blocked.
+
+**Policies** (`continuous/ablations`, final checkpoints):
+
+| group | policy | teacher | reward |
+|---|---|---|---|
+| creeping | C1 s1 | creeping BC | creeping |
+| creeping | C5 s0 | scratch | creeping |
+| non-creeping | C2 s0 | stop-go BC | base |
+| non-creeping | C2 s1 | stop-go BC | base |
+| non-creeping | C4 s0 | scratch | base |
+
+C4 s1 is excluded because it times out on 100 % of episodes when fully observed, so it has nothing to lose.
+
+**Design.**
+- **Runs:** each policy with occlusion on and off, on the same 200 fresh seeds (590000–590199).
+- **Held fixed:** perfect detection and the plain MDP observation, so hidden vehicles are simply absent. That is the natural formulation of occlusion.
+- **Metrics:** as 3.18 (`creep_info`).
+- Script: `experiments/pomdp_v2/mdp_zero_shot.py`.
+
+**Tests.**
+- **Q1 (primary):** the occlusion cost in success (on − off, paired by episode), averaged over the non-creeping group minus averaged over the creeping group. 95 % bootstrap over episodes (10,000), two-sided. Positive means non-creeping policies lose more when the view is blocked.
+- **Per policy (descriptive):** exact McNemar on vs off for success, collisions and timeouts; creep-zone speed, dwell and visible distance at commitment, on and off.
+
+**Reading, fixed now.**
+- **Q1 positive:** policies that do not creep are hurt more by occlusion. That is the motivation for creeping, shown directly, and 3.20 then tests whether the creeping reward produces it.
+- **Q1 null:** with this occlusion, a non-creeping policy loses no more than a creeping one. The occlusion is not severe enough to separate them, which is a limit of the formulation and is reported as such.
+- **Negative:** the creeping policies are hurt more. Report it.
+
+**Caveat.** The groups differ in teacher as well as in reward. Q1 is a statement about creeping *behaviour*, not about the reward alone; 3.20 isolates the reward.
