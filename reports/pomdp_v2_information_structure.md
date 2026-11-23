@@ -1498,3 +1498,30 @@ Holm over the three F300 seeds:
 - The occlusion-off condition does more than remove the hidden region: the policy also sees traffic earlier. Part of the dwell difference could therefore be a reaction to traffic seen earlier, rather than to the hidden region as such.
 - The reveal is defined as the first step with ≥ 40 m of contiguous visibility. Commitment follows about 1.1 s later whether the approach is empty or occupied. That suggests the commit is mostly scheduled by position, with the reveal as a weak cue. Any reaction to an occupied approach may happen before the 40 m point, which this test does not measure.
 - A test of reaction to cars detected during the creep, at any visibility, would need a per-step hazard model; it is not run here.
+
+### 3.19 Does commitment react to detections during the creep? (pre-registered 2026-11-23, before analysis)
+
+**Why.** 3.18's I3 tests only one moment, the first step with 40 m of visibility. A policy may react to a car seen earlier or later in the creep. This test uses every step of the creep. It reuses the 3.18 per-step traces (occlusion on, seeds 580000–580299), so no new simulation is needed.
+
+**Model.** A discrete-time hazard of commitment, fitted per policy.
+- **Rows:** every step k in the creep zone (s_rel in [−12, 0) m) at which the ego has not yet committed. Steps after commitment are excluded.
+- **Event:** the ego commits at step k + 1.
+- **Logistic regression:** event ~ det_k + s-bin + vis-bin + speed.
+  - det_k = 1 if at least one approach vehicle is detected at step k.
+  - s-bin: 2 m bins of s_rel.
+  - vis-bin: 10 m bins of contiguous visibility, with 40 m and above as one bin.
+  - speed: v_k, linear.
+- **Standard errors:** clustered by episode.
+
+**Tests.**
+- **H1 (primary):** for each F300 seed, the det_k coefficient is < 0. A detected car lowers the chance of committing at the next step. One-sided Wald, Holm over the three seeds.
+- **H2 (descriptive):** the same for C1, as the reference.
+- **H3 (descriptive):** speed response, an OLS of v_{k+1} − v_k on the same covariates.
+
+**Reading, fixed now.**
+- **H1 positive:** the commit does condition on what the creep reveals, at any point of the creep. Together with I1 (3.18), information gathering is then supported in the hazard form. The 3.18 I3 null is then a limit of the single-moment test.
+- **H1 null:** the policy does not delay commitment when it sees a car during the creep. The commit is scheduled by position and visibility, not by detections. That confirms the 3.18 conclusion.
+
+**Caveat.** n_det counts every detected approach vehicle, including far or slow ones that pose no conflict, so H1 is conservative. The traces do not hold the detection distances; refining by gap would need a rerun.
+
+Script: `experiments/pomdp_v2/creep_hazard.py`. Output: `~/agv-artifacts/pomdp_v2/creep_info/hazard.csv`.
