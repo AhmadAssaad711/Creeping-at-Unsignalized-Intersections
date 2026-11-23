@@ -82,6 +82,14 @@ for _r, _w in (("creep", 1.0), ("base", 0.0)):
     ARMS[f"FS_{_r}"] = dict(ARMS["F"], w_creep=_w)
     BUDGET[f"FS_{_r}"] = dict(timesteps=500_000, lr_start=3e-4, critic_warmup_steps=0)
     INIT_OF[f"FS_{_r}"] = None
+# Section 3.20 (the focus): creeping reward x occlusion, from scratch. Plain static occlusion (corner building)
+# with perfect detection (p_detect 1): a vehicle that comes into view stays in view. Observation: vehicles in
+# view + visibility features. Control: the same with the building removed. Budget as the scratch arms of 3.17.
+for _o, _occ in (("OC", True), ("NO", False)):
+    for _r, _w in (("creep", 1.0), ("base", 0.0)):
+        ARMS[f"{_o}_{_r}"] = dict(visibility_features=True, p_detect=1.0, occlusion=_occ, w_creep=_w)
+        BUDGET[f"{_o}_{_r}"] = dict(timesteps=500_000, lr_start=3e-4, critic_warmup_steps=0)
+        INIT_OF[f"{_o}_{_r}"] = None
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
@@ -93,7 +101,7 @@ WINDOW_STEPS = 15                       # 3 s at 5 Hz, as in the probe
 
 
 def run_cfg(arm: str) -> dict:
-    return dict(RS.COMMON, approach_model=str(RS.PRIOR), **VARIANT, **ARMS[arm])
+    return dict(RS.COMMON, approach_model=str(RS.PRIOR), **{**VARIANT, **ARMS[arm]})   # an arm may override the variant
 
 
 def run_dir(out: Path, arm: str, seed: int) -> Path:
@@ -286,7 +294,8 @@ def summarize(out: Path, seeds):
              ("D300", "F300"), ("D", "D300"), ("F", "F300"),
              ("F300_nophantom", "F300"), ("F300_notok", "F300"),
              ("F300", "F600"), ("F", "F600"),
-             ("FBC_base", "FBC_creep"), ("FS_base", "FS_creep"), ("FBC_creep", "FS_creep")]
+             ("FBC_base", "FBC_creep"), ("FS_base", "FS_creep"), ("FBC_creep", "FS_creep"),
+             ("OC_base", "OC_creep"), ("NO_base", "NO_creep"), ("NO_base", "OC_base"), ("NO_creep", "OC_creep")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:

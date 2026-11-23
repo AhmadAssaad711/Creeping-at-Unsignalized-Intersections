@@ -1547,3 +1547,50 @@ The raw rates are on the support. The pre-registered fit gives OR 0.83 / 1.13 / 
 - **This confirms 3.18.** F300's creep depends on whether the approach is occluded (I1), but its commitment does not depend on what the creep reveals. Information gathering is not supported.
 
 **But F300 is safer than C1** (collisions 2.9 % vs 6.4 %, 3.13). With detections not mattering, its safety must come from somewhere else. The ablations of 3.13 point to the track tokens: without them collisions rise to 9.9 %. The tokens carry each track's distance and speed, so a likely reading is that F300 responds to the gap of a vehicle rather than to the mere presence of a detection. A far car and a close car are the same "detected" here, so this binary test cannot see a gap-dependent response. That is the caveat stated in the pre-registration, and it now carries the interpretation. 3.20 tests it.
+
+### 3.20 Creeping reward × occlusion, from scratch (pre-registered 2026-11-23, before training): the main question
+
+**Why.** The project's question is whether the creeping reward changes behaviour and outcome *in occluded environments*. 3.17 asks it on the engineered POMDP (missed detections and the F observation). Here it is asked in the plainest form of occlusion:
+- **Occlusion:** a corner building with perfect detection. A vehicle that comes into view stays in view.
+- **Control:** the same environment without the building. This shows whether any effect of the reward comes from occlusion.
+- **Start:** from scratch, where the MDP showed the reward matters. There is no C1 or BC start, so no creeping is inherited from a teacher.
+
+**Arms.** A 2 × 2 design:
+
+| | occlusion on (corner building) | occlusion off (control) |
+|---|---|---|
+| base + creeping reward (w_creep 1) | OC_creep | NO_creep |
+| base reward only (w_creep 0) | OC_base | NO_base |
+
+- **Same in all four arms:**
+  - observation: vehicles in view plus the visibility features (how far along the approach the ego can see);
+  - p_detect 1;
+  - envs, traffic and selection as in step 5.
+- **Training:** 500k steps, lr 3e-4 → 3e-5, no critic warm-up (as C4/C5 and the FS arms of 3.17), seeds 0–2.
+- **Test:** the 250 test seeds, each arm in its own condition.
+- Output: `~/agv-artifacts/pomdp_v2/study_D/runs/{OC,NO}_{creep,base}_seed*`.
+
+**Tests.** The code is in `experiments/pomdp_v2/reward_occlusion.py`, written now and checked on existing arms; it reproduces 3.13's 39:16, p 0.0027.
+- **P1 (primary):** OC_creep vs OC_base on success. Pooled exact McNemar over the three seeds (750 paired episodes), two-sided.
+- **P2 (primary):** the interaction, [S(OC_creep) − S(OC_base)] − [S(NO_creep) − S(NO_base)], pooled over seeds.
+  - Uncertainty: 95 % bootstrap over test episodes, with the same resampled episodes for all four arms; 10,000 resamples; two-sided.
+  - A positive interaction means the reward helps more when the view is blocked.
+- Holm over P1 and P2, α 0.05.
+- **Secondary:**
+  - the cost of occlusion for each reward: NO_base vs OC_base and NO_creep vs OC_creep;
+  - collisions and timeouts for every pair.
+- **Behaviour (descriptive, the comparison the study is for):**
+  - `creep_info.py` runs every selected policy with occlusion on and off, on seeds 580000–580299;
+  - metrics: creep-zone speed, dwell, commitment position, visible distance at commitment, and the reveal analysis;
+  - videos: one policy and one episode per video, on the same seeds for every arm.
+
+**Reading, fixed now.**
+- **P1 favours creep and P2 positive:** under occlusion, the creeping reward gives a better policy, and the gain exists because of occlusion. That is the claim the project is after.
+- **P1 favours creep, P2 null:** the reward helps, but as much without occlusion; it is not an occlusion effect.
+- **P1 null:** with plain occlusion, the reward does not change success. Behaviour differences are reported as behaviour only.
+- **Base better:** the creeping term costs performance under occlusion. Report it as such.
+- **Emergence:** if OC_base approaches the creep zone below 5 m/s, slow approach under occlusion emerged without the creeping term.
+
+**Caveats, fixed now.**
+- In the MDP, the scratch base reward was bimodal: one seed crashed 30 % of the time, the other timed out 100 %. With three seeds, the per-seed results are always shown. If seeds disagree in direction, that is stated, whatever the pooled test says.
+- The pooled McNemar treats the three training seeds as fixed. It is a statement about these policies, not about the training procedure.

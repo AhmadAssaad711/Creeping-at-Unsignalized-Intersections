@@ -26,14 +26,14 @@ OUT = Path.home() / "agv-artifacts" / "pomdp_v2" / "creep_info"
 SEED0 = 580000
 DWELL_FROM_M = 12.0
 REVEAL_M = 40.0
-CONDS = {"occ": dict(), "noocc": dict(occlusion=False)}
+CONDS = {"occ": dict(occlusion=True), "noocc": dict(occlusion=False)}   # explicit: also for arms trained without occlusion
 
 
 def policies():
     """name -> (checkpoint, cfg). C1: frozen MDP policy (203 inputs); F300_s*: selected step-5 checkpoints."""
     study = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
     pol = {"C1": (str(PI.INIT), dict(T.run_cfg("D"), visibility_features=False))}
-    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base"):
+    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base"):
         if arm not in T.ARMS:
             continue
         for s in (0, 1, 2):
