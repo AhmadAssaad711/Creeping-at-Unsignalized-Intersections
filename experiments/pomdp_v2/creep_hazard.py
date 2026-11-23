@@ -33,15 +33,22 @@ def rows(name: str) -> pd.DataFrame:
     return r
 
 
-def fit(name: str) -> dict:
+def fit(name: str, support: bool = False) -> dict:
+    """support: deviation from the pre-registration. Every commit lies in s_bin >= -2 and vis_bin 4, so zero-event
+    bins make the pre-registered MLE not exist (separation). Restrict to that support; the vis term then drops."""
     r = rows(name)
-    out = dict(policy=name, n_rows=len(r), n_eps=r.seed.nunique(), n_events=int(r.event.sum()),
+    out = dict(policy=name, n_rows_all=len(r), events_outside=int(r[(r.s_bin < -2) | (r.vis_bin < 4)].event.sum()))
+    if support:
+        r = r[(r.s_bin >= -2) & (r.vis_bin == 4)]
+    formula = "event ~ det + C(s_bin) + v" if support else "event ~ det + C(s_bin) + C(vis_bin) + v"
+    out.update(n_rows=len(r), n_eps=r.seed.nunique(), n_events=int(r.event.sum()),
                det_frac=r.det.mean(), haz_det=r[r.det == 1].event.mean(), haz_nodet=r[r.det == 0].event.mean())
-    m = smf.logit("event ~ det + C(s_bin) + C(vis_bin) + v", data=r).fit(
+    m = smf.logit(formula, data=r).fit(
         disp=0, cov_type="cluster", cov_kwds={"groups": r.seed}, maxiter=200)
     b, se = m.params["det"], m.bse["det"]
-    out.update(det_logOR=b, det_OR=float(np.exp(b)), det_se=se, p_less=float(norm.cdf(b / se)))
-    o = smf.ols("dv ~ det + C(s_bin) + C(vis_bin) + v", data=r.dropna(subset=["dv"])).fit(
+    out.update(converged=bool(m.mle_retvals.get("converged", True)),
+               det_logOR=b, det_OR=float(np.exp(b)), det_se=se, p_less=float(norm.cdf(b / se)))
+    o = smf.ols(formula.replace("event", "dv"), data=r.dropna(subset=["dv"])).fit(
         cov_type="cluster", cov_kwds={"groups": r.dropna(subset=["dv"]).seed})
     out.update(dv_det=o.params["det"], dv_p=float(o.pvalues["det"]))
     return out
@@ -50,8 +57,9 @@ def fit(name: str) -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--policies", nargs="*", default=["C1", "F300_s0", "F300_s1", "F300_s2"])
+    ap.add_argument("--support", action="store_true")
     a = ap.parse_args()
-    res = pd.DataFrame([fit(n) for n in a.policies])
+    res = pd.DataFrame([fit(n, a.support) for n in a.policies])
     f = res.policy.str.startswith("F300")
     p = res.loc[f, "p_less"].to_numpy()
     order = np.argsort(p)
@@ -61,6 +69,6 @@ if __name__ == "__main__":
         run = max(run, min(1.0, (len(p) - i) * p[j]))
         holm[j] = run
     res.loc[f, "p_holm"] = holm
-    res.to_csv(OUT / "hazard.csv", index=False)
+    res.to_csv(OUT / ("hazard_support.csv" if a.support else "hazard.csv"), index=False)
     pd.set_option("display.width", 250)
     print(res.round(4).T.to_string())

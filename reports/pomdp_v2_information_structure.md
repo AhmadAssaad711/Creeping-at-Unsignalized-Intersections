@@ -1525,3 +1525,25 @@ Holm over the three F300 seeds:
 **Caveat.** n_det counts every detected approach vehicle, including far or slow ones that pose no conflict, so H1 is conservative. The traces do not hold the detection distances; refining by gap would need a rerun.
 
 Script: `experiments/pomdp_v2/creep_hazard.py`. Output: `~/agv-artifacts/pomdp_v2/creep_info/hazard.csv`.
+
+#### 3.19 Results (2026-11-23)
+
+**Deviation.** The pre-registered logit does not converge for any policy, because of separation. Of 1,162 commits only 13 lie outside s_rel ∈ [−4, 0) m with ≥ 40 m of visibility (C1 7, F300 2 / 4 / 0). So the other position and visibility bins contain almost no events. Two consequences:
+- **This is a result in itself.** Commitment is gated by position (the last 4 m before the zone) and by the reveal (≥ 40 m visible).
+- **A second fit.** The same model was refitted on that support (`--support`), where the visibility term drops out. Both fits are reported; they agree to two decimals on the det coefficient.
+
+| policy | P(commit next step), car detected / none | det odds ratio (support fit) | p, one-sided (Holm) | speed change when a car is detected (m/s per step) |
+|---|---|---|---|---|
+| C1 (reference) | 0.13 / 0.16 | 0.84 | 0.12 | −0.10 (p < 1e-4) |
+| F300 s0 | 0.11 / 0.15 | 1.13 | 0.79 (1.0) | +0.02 (0.26) |
+| F300 s1 | 0.10 / 0.14 | 0.91 | 0.23 (0.69) | +0.01 (0.45) |
+| F300 s2 | 0.16 / 0.13 | 1.51 | 1.0 (1.0) | +0.03 (0.07) |
+
+The raw rates are on the support. The pre-registered fit gives OR 0.83 / 1.13 / 0.92 / 1.51.
+
+**Reading (as pre-registered).**
+- **H1 is null for all three F300 seeds.** A detected approach vehicle does not delay commitment once position and speed are controlled for.
+- **The detection response has weakened through POMDP fine-tuning.** C1 does not delay its commit either (OR 0.84, not significant), but it does brake when a car is detected. F300 does neither.
+- **This confirms 3.18.** F300's creep depends on whether the approach is occluded (I1), but its commitment does not depend on what the creep reveals. Information gathering is not supported.
+
+**But F300 is safer than C1** (collisions 2.9 % vs 6.4 %, 3.13). With detections not mattering, its safety must come from somewhere else. The ablations of 3.13 point to the track tokens: without them collisions rise to 9.9 %. The tokens carry each track's distance and speed, so a likely reading is that F300 responds to the gap of a vehicle rather than to the mere presence of a detection. A far car and a close car are the same "detected" here, so this binary test cannot see a gap-dependent response. That is the caveat stated in the pre-registration, and it now carries the interpretation. 3.20 tests it.
