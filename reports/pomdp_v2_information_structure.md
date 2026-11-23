@@ -1682,3 +1682,27 @@ C4 s1 is excluded because it times out on 100 % of episodes when fully observed,
 - **With mutual occlusion and a human reaction time, occlusion costs the blind driver,** as it does on real roads.
 - **This is exploratory:** one policy and one seed set, used to find the flaw. The confirmatory test is 3.22, on fresh seeds.
 - **Consequences for other sections.** 3.17 and 3.20 were launched with the old regulation; their results answer the question only for a scenario where occlusion is harmless. All earlier POMDP results (3.1–3.19) also use it: they remain correct for that simulator, but they do not involve hazardous occlusion.
+
+### 3.22 Creeping vs non-creeping policies under realistic occlusion (pre-registered 2026-11-24, before running)
+
+**Why.** This is the confirmatory version of 3.21 in the corrected scenario of 3.21b. The occlusion is mutual: an NPC reacts to the ego only once they see each other, and then only after a 1.5 s perception-reaction time. Is the policy that does not creep hurt more by occlusion than the policy that does?
+
+**Design.** As 3.21, with two changes:
+- **Occlusion on:** `occlusion`, `mutual_occlusion`, `npc_reaction_time=1.5`. **Occlusion off:** no building.
+- **Seeds:** fresh, 600000–600299 (300 per policy and condition).
+
+The policies are the same: creeping C1 s1 and C5 s0; non-creeping C2 s0, C2 s1 and C4 s0. So are the observation (plain MDP; hidden vehicles absent) and the metrics (`creep_info`). Script: `mdp_zero_shot.py --scenario 322`.
+
+**Tests.**
+- **Q1 (primary):** the occlusion cost in success, defined as **success(off) − success(on)**, paired by episode. Mean over the non-creeping group minus mean over the creeping group.
+  - **Positive = non-creeping policies lose more under occlusion.**
+  - 95 % bootstrap over episodes (10,000), two-sided, α 0.05.
+- **Manipulation check:** pooled over the non-creeping group, collisions with occlusion on vs off (exact McNemar). This must be positive for the scenario to count as hazardous.
+- **Descriptive:** per-policy McNemar on vs off; creep-zone speed, dwell and visible distance at commitment.
+
+**Reading, fixed now.**
+- **Q1 positive and manipulation check positive:** where occlusion is realistic, creeping is what protects a left-turning car. This motivates the training test that follows (3.20 repeated in this scenario).
+- **Manipulation check positive, Q1 null:** occlusion is hazardous, but creeping policies are hurt as much as the others.
+- **Manipulation check null:** the corrected scenario is still not hazardous on fresh seeds, and the 3.21b result was seed noise. Report it.
+
+**Caveat.** As in 3.21, the groups differ in teacher and reward, so Q1 concerns creeping behaviour. The training test isolates the reward.

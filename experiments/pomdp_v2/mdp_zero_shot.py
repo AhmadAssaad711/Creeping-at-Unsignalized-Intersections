@@ -26,6 +26,12 @@ OUT = Path.home() / "agv-artifacts" / "pomdp_v2" / "mdp_zero_shot"
 CREEP = {"C1_s1": "C1_creepBC_creepR_seed1", "C5_s0": "C5_scratch_creepR_seed0"}
 NOCREEP = {"C2_s0": "C2_stopgoBC_baseR_seed0", "C2_s1": "C2_stopgoBC_baseR_seed1", "C4_s0": "C4_scratch_baseR_seed0"}
 CFG = dict(T.run_cfg("D"), visibility_features=False, p_detect=1.0)   # MDP observation (203 inputs)
+# Section 3.22: the same comparison with realistic occlusion (mutual line of sight, 1.5 s NPC reaction), fresh seeds.
+SCENARIOS = {
+    "321": dict(out=OUT, seed0=590000, conds={"occ": dict(occlusion=True), "noocc": dict(occlusion=False)}),
+    "322": dict(out=OUT.parent / "mdp_zero_shot_mutual", seed0=600000,
+                conds={"occ": dict(occlusion=True, mutual_occlusion=True, npc_reaction_time=1.5), "noocc": dict(occlusion=False)}),
+}
 
 
 def policies():
@@ -55,7 +61,7 @@ def analyse():
         a = pd.read_csv(OUT / f"{name}_occ_episodes.csv").set_index("seed")
         b = pd.read_csv(OUT / f"{name}_noocc_episodes.csv").set_index("seed")
         j = a.join(b, lsuffix="_on", rsuffix="_off", how="inner")
-        cost[name] = (j.success_on.astype(float) - j.success_off.astype(float)).to_numpy()
+        cost[name] = (j.success_off.astype(float) - j.success_on.astype(float)).to_numpy()   # occlusion cost: off - on
         r = dict(policy=name, group="creep" if name in CREEP else "no-creep", n=len(j))
         for m in ("success", "collided", "timeout"):
             on, off = j[f"{m}_on"].astype(bool), j[f"{m}_off"].astype(bool)
@@ -70,7 +76,8 @@ def analyse():
     pd.set_option("display.width", 250)
     print(res.round(3).T.to_string())
     d, lo, hi, p = bootstrap_interaction(cost)
-    print(f"Q1 occlusion cost in success, no-creep minus creep: {d:+.3f} [{lo:+.3f}, {hi:+.3f}], p {p:.4f}")
+    print(f"Q1 occlusion cost (success off - on), no-creep minus creep: {d:+.3f} [{lo:+.3f}, {hi:+.3f}], p {p:.4f}"
+          "  (positive = non-creeping policies lose more under occlusion)")
 
 
 if __name__ == "__main__":
@@ -78,10 +85,13 @@ if __name__ == "__main__":
     ap.add_argument("step", choices=["run", "analyse"])
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--episodes", type=int, default=200)
+    ap.add_argument("--scenario", choices=list(SCENARIOS), default="321")
     a = ap.parse_args()
+    sc = SCENARIOS[a.scenario]
+    OUT = sc["out"]
     if a.step == "run":
         OUT.mkdir(parents=True, exist_ok=True)
-        CI.OUT, CI.SEED0, CI.policies = OUT, 590000, policies
+        CI.OUT, CI.SEED0, CI.CONDS, CI.policies = OUT, sc["seed0"], sc["conds"], policies
         CI.run(list(policies()), a.episodes, a.workers)
     else:
         analyse()
