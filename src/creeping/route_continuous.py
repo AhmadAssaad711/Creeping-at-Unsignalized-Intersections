@@ -80,6 +80,8 @@ class ContinuousRouteConfig:
     obs_mode: str = "mdp"
     occlusion: bool = False            # corner building between the ego road and approach o1
     occluder_setback: float = 3.0      # building setback from the lane edges [m]
+    mutual_occlusion: bool = False     # the building also hides the ego from NPCs: an NPC yields/brakes for the ego only once they see each other
+    npc_reaction_time: float = 0.0     # with mutual_occlusion: NPC perception-reaction time after first seeing the ego [s]
     sensor_range: float | None = None  # actor-observation detection range [m]; None = perception_distance (reward path unchanged)
     visibility_features: bool = False  # + 2 geometric visibility values of approach o1
     belief: str = "none"               # "none" | "grid" | "single": explicit belief over approach o1
@@ -313,6 +315,11 @@ class ContinuousRouteEnv(gym.Wrapper):
         obs, info = self.env.reset(**kwargs)
         self._reset_stats()
         u = self.env.unwrapped
+        if self.cfg.occlusion and self.cfg.mutual_occlusion:
+            from creeping.pomdp import static_occluders
+
+            u.road.ego_occluders = static_occluders(self.cfg)
+            u.road.ego_reaction_time = float(self.cfg.npc_reaction_time)
         self.prev_position = np.asarray(u.vehicle.position, dtype=float).copy()
         new_social_crashes(self.env, self.seen_social)
         if self._pomdp is not None:

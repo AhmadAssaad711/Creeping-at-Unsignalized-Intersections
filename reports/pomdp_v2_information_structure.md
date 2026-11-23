@@ -1658,3 +1658,27 @@ C4 s1 is excluded because it times out on 100 % of episodes when fully observed,
 **Next (to be pre-registered separately).** The main question needs a scenario in which occlusion is a real hazard. The design step:
 - **Manipulation check:** a non-creeping policy must collide more with occlusion than without.
 - **Choosing the scenario:** the geometry and traffic speed are set from a sight-distance criterion: the visible distance at the stop line is less than the distance an approaching car covers while the ego crosses. They are not tuned on the outcome of the creep-vs-base comparison.
+
+#### 3.21b Why blind commitment is safe here: NPCs see through the building (exploratory, 2026-11-24)
+
+**Diagnostic.** C4 s0 (no creeping, commits nearly blind) was run on seeds 599000–599199, kept apart from every test set (`experiments/pomdp_v2/hidden_threat.py`).
+- **Hidden threats at commitment are rare.** A car hidden from the ego that would reach the conflict zone before the ego clears it is present in only 2.5–3 % of episodes. The nearest hidden car is about 53 m away at 7.6 m/s, about 7 s out, while the ego needs about 2 s to clear.
+- **The simulator's regulation ignores line of sight.** The "fixes8" options (`occupancy_yield`, `crossing_brake`, `defensive_yield`, 4 s horizon at 5 Hz, braking up to 6 m/s²) let every NPC react to the ego through the building, about 0.2 s after a conflict is predicted. A car on the occluded road therefore starts yielding to the ego before either can see the other.
+
+**Fix.** Two simulator options, off by default; all 23 occlusion tests pass unchanged:
+- **`mutual_occlusion`:** an NPC takes part in a regulation conflict with the ego (yield or brake) only once the line of sight between them is clear. It uses the same segment test as the ego's sensor, so both become aware of each other at the same moment. NPC-NPC conflicts are unchanged.
+- **`npc_reaction_time`:** an NPC reacts to the ego only this long after first seeing it. Set to **1.5 s**, the perception-reaction time to a surprise event in the driver-response literature (Green 2000). It is fixed from that source and was not tuned.
+- Without the building, both options are inert: the ego is in view long before any conflict, and the seeds give identical outcomes.
+
+**Effect on C4 s0** (same 200 seeds, paired against no building):
+
+| occlusion model | collisions, building / no building | discordant (worse with building : worse without) | p |
+|---|---|---|---|
+| as before (NPCs see through the building) | 18.5 % / 25.5 % | 2 : 16 | 0.0013 |
+| mutual occlusion + 1.5 s reaction | 31.0 % / 25.5 % | 14 : 3 | 0.013 |
+
+**Reading.**
+- **As formulated so far, occlusion *protects* a blind driver.** The cars it hides yield early, so creeping can have no safety value in this scenario. That explains 3.21.
+- **With mutual occlusion and a human reaction time, occlusion costs the blind driver,** as it does on real roads.
+- **This is exploratory:** one policy and one seed set, used to find the flaw. The confirmatory test is 3.22, on fresh seeds.
+- **Consequences for other sections.** 3.17 and 3.20 were launched with the old regulation; their results answer the question only for a scenario where occlusion is harmless. All earlier POMDP results (3.1–3.19) also use it: they remain correct for that simulator, but they do not involve hazardous occlusion.
