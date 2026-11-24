@@ -78,7 +78,11 @@ def episode(name, ckpt, cfg_over, seed, cond):
         hud["a"] = float(np.clip(np.asarray(a).reshape(-1)[0], -1, 1)) * 4.5 - 1.5
         seen["calls"] = {}
         obs, _, done, _, info = env.step(a)
-        seen["now"] = dict(seen["calls"])
+        # in view = the observation's own line-of-sight test; detected unless the p_detect draw missed it
+        # (with p_detect 1 there is no draw, so every vehicle in view counts as detected)
+        vis = P.Visibility(u.vehicle, P.sensor_range(cfg), P.static_occluders(cfg))
+        seen["now"] = {id(v): seen["calls"].get(id(v), True) for v in u.road.vehicles
+                       if v is not u.vehicle and vis.visible(v.position, exclude=id(v))}
         last = info.get("pomdp", {})
         s_rel = P.ego_route_s(env) - cz.s_entry
         hud.update(s=s_rel, vis=float(last.get("vis_contiguous_m", 0.0)), ndet=len(last.get("detections", [])))
