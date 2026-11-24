@@ -1706,3 +1706,35 @@ The policies are the same: creeping C1 s1 and C5 s0; non-creeping C2 s0, C2 s1 a
 - **Manipulation check null:** the corrected scenario is still not hazardous on fresh seeds, and the 3.21b result was seed noise. Report it.
 
 **Caveat.** As in 3.21, the groups differ in teacher and reward, so Q1 concerns creeping behaviour. The training test isolates the reward.
+
+#### 3.22 Results (2026-11-24)
+
+There were 300 paired episodes per policy (seeds 600000–600299), with realistic occlusion (mutual line of sight, 1.5 s NPC reaction) against no building.
+
+| policy | group | success on / off | collisions on / off | discordant collisions (on : off) | p | creep-zone speed on (m/s) | visible at commit, on (m) |
+|---|---|---|---|---|---|---|---|
+| C1 s1 | creeping | 84.3 / 87.3 | 5.7 / 1.3 | 16 : 3 | 0.004 | 3.1 | 47.3 |
+| C5 s0 | creeping | 83.7 / 94.0 | 14.0 / 4.7 | 34 : 6 | 2e-6 | 4.1 | 44.6 |
+| C2 s0 | non-creeping | 76.7 / 90.7 | 20.0 / 8.7 | 42 : 8 | 1e-6 | 7.4 | 27.3 |
+| C2 s1 | non-creeping | 71.7 / 86.3 | 27.3 / 13.3 | 49 : 7 | 2e-9 | 8.2 | 20.2 |
+| C4 s0 | non-creeping | 62.7 / 68.3 | 37.3 / 31.7 | 25 : 8 | 0.005 | 8.6 | 18.3 |
+
+**Manipulation check: passed.** Pooled over the non-creeping group, collisions on : off are 116 : 23 (p 4e-16). On fresh seeds, the corrected occlusion is hazardous.
+
+**Q1 (primary):** occlusion cost in success (off − on), non-creeping minus creeping: **+0.048 [+0.009, +0.087], p 0.014.** Positive means the non-creeping policies lose more under occlusion.
+
+**Reading (as pre-registered).**
+- **Q1 and the manipulation check are both positive.** Where occlusion is realistic, the policies that do not creep lose more than those that do.
+  - Success lost: non-creeping 14.0, 14.6 and 5.6 points; creeping 3.0 and 10.3 points.
+  - Collisions with occlusion on: creeping policies 5.7 % and 14.0 %; non-creeping policies 20.0–37.3 %.
+- **Effect size.** The group difference in lost success is moderate (4.8 points, CI 0.9–8.7). The groups are not homogeneous:
+  - C4 s0 loses only 5.6 points, because it already fails 32 % of episodes without the building.
+  - C5 s0, which creeps faster (4.1 m/s in the zone), loses 10.3 points.
+  - C1 s1, the slowest creeper, loses least: 3.0 points, p 0.19 on success.
+  - Within these five policies, the occlusion cost tracks creep-zone speed and visible distance at commitment more closely than group membership.
+- **The behaviour difference is what the hypothesis predicts.**
+  - The creeping policies commit with 45–47 m of the approach visible.
+  - The non-creeping policies commit at 18–27 m, at 7–9 m/s.
+- **Comparison with 3.21.** 3.21 used the old occlusion, in which NPCs see through the building. There, Q1 was −0.054: occlusion helped the blind policies. The sign of the main effect depends on whether occlusion is mutual, so the formulation was decisive.
+
+**Caveat.** These are policies trained fully observed, deployed under occlusion; the groups differ in teacher and reward. The question of whether the *creeping reward* produces this protection when training under occlusion goes to 3.23 (3.20 repeated with realistic occlusion).
