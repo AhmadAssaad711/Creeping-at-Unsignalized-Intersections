@@ -1768,3 +1768,9 @@ Everything else follows 3.20: observation (vehicles in view + visibility feature
 - **Base better:** report it.
 - **Emergence:** if OCM_base approaches the creep zone below 5 m/s, slow approach emerged without the creeping term.
 - **Seeds:** per-seed results are always shown. If the scratch base reward is bimodal across seeds (as in the MDP), that is stated whatever the pooled test says.
+
+**3.23 amendment (2026-11-24, before any 3.23 result; only step-0 validations exist).** By the user's decision, the training seeds go from 0–2 to **0–4** in all four arms.
+- **Why:** the scratch base reward is unstable across seeds. In the MDP, one seed crashed 30 % of the time and the other timed out 100 %. Three seeds cannot separate a reward effect from seed luck.
+- **Confirmatory analysis:** P1, P2 and Holm are computed on seeds 0–4 only. Any summary printed after seeds 0–2 finish is labelled interim and descriptive by the script, and is not used for the conclusion.
+- **Unchanged:** everything else, including the tests, readings, budget and test seeds.
+- **Queue:** seeds 3–4 start when seeds 0–2 finish training (`pomdp_v2_queue_323b.sh`).

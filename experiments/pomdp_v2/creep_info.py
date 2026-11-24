@@ -36,7 +36,7 @@ def policies():
     for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base", "OCM_creep", "OCM_base"):
         if arm not in T.ARMS:
             continue
-        for s in (0, 1, 2):
+        for s in (0, 1, 2, 3, 4):
             sel = T.run_dir(study, arm, s) / "selection" / "selected.json"
             if sel.exists():
                 pol[f"{arm}_s{s}"] = (json.loads(sel.read_text())["ckpt"], T.run_cfg(arm))

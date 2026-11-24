@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 STUDY = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
 CI = Path.home() / "agv-artifacts" / "pomdp_v2" / "creep_info"
 ARMS = ("OC_creep", "OC_base", "NO_creep", "NO_base")   # 3.20; 3.23 uses --occ OCM (realistic occlusion)
-SEEDS = (0, 1, 2)
+SEEDS = (0, 1, 2, 3, 4)   # 3.23: confirmatory on all five (amendment 2026-11-24); 3.20 had 0-2
 
 
 def episodes(arm):
@@ -88,6 +88,8 @@ def main():
     if not all(E[a] for a in ARMS):
         print("not all arms tested yet")
         return
+    complete = min(len(E[a]) for a in ARMS)
+    print(("CONFIRMATORY" if complete == len(SEEDS) else f"INTERIM, descriptive only ({complete} of {len(SEEDS)} seeds in every arm)"))
     tests = []
     n10, n01, p1 = mcnemar(E["OC_creep"], E["OC_base"], "success")
     tests.append(dict(test="P1 OC_creep vs OC_base (success)", only_first=n10, only_second=n01, p=p1))
