@@ -4,7 +4,7 @@ Corner building: grey. Other vehicles: green box + sight line = detected this st
 (p_detect); red = hidden (occluded or out of range). Header: policy, seed, condition, speed, accel, distance to
 the conflict zone, contiguous visible distance along the approach, detections, committed, outcome.
 
-  python render_pomdp.py OUTDIR POLICY[:noocc] ... -- SEED ...     (POLICY as in creep_info.policies())
+  python render_pomdp.py OUTDIR POLICY[:noocc|:occm] ... -- SEED ...     (POLICY as in creep_info.policies())
 """
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def episode(name, ckpt, cfg_over, seed, cond):
         img = img.copy()
         cv2.rectangle(img, (0, 0), (img.shape[1], 84), (255, 255, 255), -1)
         put = lambda s, y, c=(0, 0, 0), w=1: cv2.putText(img, s, (6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, c, w, cv2.LINE_AA)
-        put(f"{name}   seed {seed}   occlusion {'ON' if cond == 'occ' else 'OFF'}", 16)
+        put(f"{name}   seed {seed}   occlusion {dict(occ='ON', occm='ON (mutual, NPC reaction 1.5 s)').get(cond, 'OFF')}", 16)
         put(f"t={t:5.2f}s  v={v:4.1f} m/s  accel={h['a']:+4.1f}  to zone={-h['s']:5.1f} m", 34)
         put(f"visible approach={h['vis']:4.0f} m  detections={h['ndet']}  {'COMMITTED' if h['commit'] else 'not committed'}",
             52, (0, 0, 160) if h["commit"] else (0, 0, 0))
@@ -109,8 +109,13 @@ def job(args):
     os.environ.pop("SDL_VIDEODRIVER", None)   # probe_information sets the dummy driver, which renders black frames
 
     name, cond, seed, outdir = args
-    ckpt, cfg = CI.policies()[name]
-    over = dict(cfg, **CI.CONDS[cond])
+    pol = CI.policies()
+    if name not in pol:   # the fully observed policies of 3.21/3.22
+        import mdp_zero_shot as Z
+        pol = Z.policies()
+    ckpt, cfg = pol[name]
+    conds = dict(CI.CONDS, occm=dict(occlusion=True, mutual_occlusion=True, npc_reaction_time=1.5))  # occm: realistic occlusion (3.22/3.23)
+    over = dict(cfg, **conds[cond])
     outcome, frames = episode(name, ckpt, over, seed, cond)
     frames += [frames[-1]] * FPS
     path = Path(outdir) / f"{name}_{cond}_seed{seed}_{outcome.lower()}.mp4"
