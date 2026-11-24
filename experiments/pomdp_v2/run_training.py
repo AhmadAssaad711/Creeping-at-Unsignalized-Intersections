@@ -90,6 +90,13 @@ for _o, _occ in (("OC", True), ("NO", False)):
         ARMS[f"{_o}_{_r}"] = dict(visibility_features=True, p_detect=1.0, occlusion=_occ, w_creep=_w)
         BUDGET[f"{_o}_{_r}"] = dict(timesteps=500_000, lr_start=3e-4, critic_warmup_steps=0)
         INIT_OF[f"{_o}_{_r}"] = None
+# 3.20 stopped 2026-11-24 (OC arms: NPCs saw the ego through the building, report 3.21b). Section 3.23: the same
+# 2x2 with realistic occlusion: OCM = OC + mutual_occlusion + 1.5 s NPC reaction. The NO arms are reused as they
+# are (both options are inert without the building).
+for _r in ("creep", "base"):
+    ARMS[f"OCM_{_r}"] = dict(ARMS[f"OC_{_r}"], mutual_occlusion=True, npc_reaction_time=1.5)
+    BUDGET[f"OCM_{_r}"] = dict(BUDGET[f"OC_{_r}"])
+    INIT_OF[f"OCM_{_r}"] = None
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
@@ -295,7 +302,8 @@ def summarize(out: Path, seeds):
              ("F300_nophantom", "F300"), ("F300_notok", "F300"),
              ("F300", "F600"), ("F", "F600"),
              ("FBC_base", "FBC_creep"), ("FS_base", "FS_creep"), ("FBC_creep", "FS_creep"),
-             ("OC_base", "OC_creep"), ("NO_base", "NO_creep"), ("NO_base", "OC_base"), ("NO_creep", "OC_creep")]
+             ("OC_base", "OC_creep"), ("NO_base", "NO_creep"), ("NO_base", "OC_base"), ("NO_creep", "OC_creep"),
+             ("OCM_base", "OCM_creep"), ("NO_base", "OCM_base"), ("NO_creep", "OCM_creep")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:

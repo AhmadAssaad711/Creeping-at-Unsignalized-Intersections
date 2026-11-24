@@ -22,7 +22,7 @@ from scipy.stats import binomtest
 HERE = Path(__file__).resolve().parent
 STUDY = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
 CI = Path.home() / "agv-artifacts" / "pomdp_v2" / "creep_info"
-ARMS = ("OC_creep", "OC_base", "NO_creep", "NO_base")
+ARMS = ("OC_creep", "OC_base", "NO_creep", "NO_base")   # 3.20; 3.23 uses --occ OCM (realistic occlusion)
 SEEDS = (0, 1, 2)
 
 
@@ -73,11 +73,11 @@ def holm(ps):
 
 
 def main():
-    E = {a: episodes(a) for a in ARMS}
+    E = {a: episodes(ARM_OF[a]) for a in ARMS}
     rows = []
     for a in ARMS:
         for s, ep in E[a].items():
-            rows.append(dict(arm=a, seed=s, success=ep.success.mean(), collision=ep.collided.mean(),
+            rows.append(dict(arm=ARM_OF[a], seed=s, success=ep.success.mean(), collision=ep.collided.mean(),
                              timeout=ep.timeout.mean(), creep_zone_speed=ep.get("creep_zone_mean_speed", pd.Series(np.nan)).mean()))
     per = pd.DataFrame(rows)
     if per.empty:
@@ -102,24 +102,33 @@ def main():
     t = pd.DataFrame(tests)
     pd.set_option("display.width", 200)
     print(t.round(4).to_string(index=False))
-    t.to_csv(STUDY / "summary" / "reward_occlusion_tests.csv", index=False)
-    per.to_csv(STUDY / "summary" / "reward_occlusion_per_run.csv", index=False)
+    t.to_csv(STUDY / "summary" / f"reward_occlusion{TAG}_tests.csv", index=False)
+    per.to_csv(STUDY / "summary" / f"reward_occlusion{TAG}_per_run.csv", index=False)
     # behaviour from creep_info (if run)
     beh = []
     for a in ARMS:
         for s in SEEDS:
             for cond in ("occ", "noocc"):
-                f = CI / f"{a}_s{s}_{cond}_episodes.csv"
+                f = CI / f"{ARM_OF[a]}_s{s}_{cond}_episodes.csv"
                 if f.exists():
                     ep = pd.read_csv(f)
-                    beh.append(dict(arm=a, seed=s, cond=cond, success=ep.success.mean(), collision=ep.collided.mean(),
+                    beh.append(dict(arm=ARM_OF[a], seed=s, cond=cond, success=ep.success.mean(), collision=ep.collided.mean(),
                                     timeout=ep.timeout.mean(), zone_speed=ep.zone_speed.mean(), dwell_s=ep.dwell_s.mean(),
                                     commit_s=ep.commit_s.mean(), commit_vis_m=ep.commit_vis_m.mean()))
     if beh:
         b = pd.DataFrame(beh)
-        b.to_csv(STUDY / "summary" / "reward_occlusion_behaviour.csv", index=False)
+        b.to_csv(STUDY / "summary" / f"reward_occlusion{TAG}_behaviour.csv", index=False)
         print(b.groupby(["arm", "cond"]).mean(numeric_only=True).drop(columns="seed").round(3).to_string())
 
 
 if __name__ == "__main__":
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--occ", default="OC", choices=["OC", "OCM"])
+    occ = ap.parse_args().occ
+    # internal names keep the OC_ prefix (the formulas); ARM_OF maps them to the arms on disk
+    ARM_OF = {a: a.replace("OC_", f"{occ}_") for a in ARMS}
+    TAG = "" if occ == "OC" else "_mutual"
+    CI = CI if occ == "OC" else CI.parent / "creep_info_mutual"
     main()

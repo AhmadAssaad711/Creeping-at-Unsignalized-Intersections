@@ -1738,3 +1738,33 @@ There were 300 paired episodes per policy (seeds 600000–600299), with realisti
 - **Comparison with 3.21.** 3.21 used the old occlusion, in which NPCs see through the building. There, Q1 was −0.054: occlusion helped the blind policies. The sign of the main effect depends on whether occlusion is mutual, so the formulation was decisive.
 
 **Caveat.** These are policies trained fully observed, deployed under occlusion; the groups differ in teacher and reward. The question of whether the *creeping reward* produces this protection when training under occlusion goes to 3.23 (3.20 repeated with realistic occlusion).
+
+**3.20 stopped, 2026-11-24, before any result.** Its occluded arms (OC_*) used the old regulation, in which NPCs see the ego through the building (3.21b). The user decided to stop it in favour of 3.23; 3.17 runs on to completion as the record of the old scenario. Partial checkpoints: OC_creep s0, OC_base s0 and NO_creep s0 (225k). The NO arms are reused in 3.23, because both new options are inert without the building.
+
+### 3.23 Creeping reward × realistic occlusion, from scratch (pre-registered 2026-11-24, before training): the main question
+
+**Why.** 3.22 showed that with realistic occlusion, policies that do not creep lose more. The question for the paper is whether **the creeping reward** produces that protection when a policy is *trained* under occlusion.
+
+**Design.** 3.20 unchanged, except that the occluded arms use realistic occlusion:
+
+| | realistic occlusion (building + `mutual_occlusion` + `npc_reaction_time=1.5`) | no building (control) |
+|---|---|---|
+| base + creeping reward (w_creep 1) | OCM_creep | NO_creep |
+| base reward only (w_creep 0) | OCM_base | NO_base |
+
+Everything else follows 3.20: observation (vehicles in view + visibility features), p_detect 1, scratch, 500k steps, lr 3e-4 → 3e-5, seeds 0–2, selection, and the 250 test seeds (each arm in its own condition).
+
+**Tests.** `reward_occlusion.py --occ OCM`, the same code as 3.20, checked before training:
+- **P1 (primary):** OCM_creep vs OCM_base on success, pooled exact McNemar, two-sided.
+- **P2 (primary):** the interaction [S(OCM_creep) − S(OCM_base)] − [S(NO_creep) − S(NO_base)], with a 95 % episode bootstrap. Positive means the reward helps more under occlusion.
+- Holm over P1 and P2, α 0.05.
+- **Secondary:** occlusion cost per reward (NO vs OCM), and collisions and timeouts for every pair.
+- **Behaviour:** `creep_info.py --mutual`, on seeds 580000–580299, with occlusion on (realistic) and off; and videos on the same seeds for each arm.
+
+**Reading:** as fixed for 3.20.
+- **P1 favours creep and P2 positive:** under realistic occlusion, the creeping reward trains a better policy, and the gain exists because of occlusion.
+- **P1 favours creep, P2 null:** the reward helps, but not specifically because of occlusion.
+- **P1 null:** the reward does not change success under occlusion.
+- **Base better:** report it.
+- **Emergence:** if OCM_base approaches the creep zone below 5 m/s, slow approach emerged without the creeping term.
+- **Seeds:** per-seed results are always shown. If the scratch base reward is bimodal across seeds (as in the MDP), that is stated whatever the pooled test says.

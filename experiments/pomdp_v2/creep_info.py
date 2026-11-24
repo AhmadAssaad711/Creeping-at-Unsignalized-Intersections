@@ -33,7 +33,7 @@ def policies():
     """name -> (checkpoint, cfg). C1: frozen MDP policy (203 inputs); F300_s*: selected step-5 checkpoints."""
     study = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
     pol = {"C1": (str(PI.INIT), dict(T.run_cfg("D"), visibility_features=False))}
-    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base"):
+    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base", "OCM_creep", "OCM_base"):
         if arm not in T.ARMS:
             continue
         for s in (0, 1, 2):
@@ -168,9 +168,13 @@ if __name__ == "__main__":
     ap.add_argument("--policies", nargs="*", default=None)
     ap.add_argument("--episodes", type=int, default=300)
     ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--mutual", action="store_true", help="occlusion on = realistic occlusion (3.23); output creep_info_mutual")
     a = ap.parse_args()
-    OUT = a.out
+    if a.mutual:
+        CONDS["occ"] = dict(occlusion=True, mutual_occlusion=True, npc_reaction_time=1.5)
+        OUT = OUT.parent / "creep_info_mutual"
+    OUT = a.out or OUT
     if a.step == "run":
         run(a.policies or list(policies()), a.episodes, a.workers)
     else:
