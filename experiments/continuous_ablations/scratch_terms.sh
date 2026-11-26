@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MDP section 10 (pre-registered 2026-11-26): creeping reward from scratch, 5 seeds, and term ablations K1-K4.
-# 3 runs at a time; each run = training, then select_and_test.py. Launched at idle CPU priority (inherited by
+# 3 runs at a time; each run = training (retried if it crashes at start-up), then select_and_test.py. Launched at below-normal CPU priority (inherited by
 # every child), so the running POMDP 3.23 queue keeps the CPU. HIGHWAY_ENV_FAST=1: behaviour-preserving simulator
 # fast paths (verified bit-identical before launch).
 set -u
@@ -28,12 +28,19 @@ run_one() {
   local name=$1 seed=$2 out="$A/${1}_seed$2"
   if [ -f "$out/selection/selected.json" ] && ls "$out"/selection/test_*_summary.json >/dev/null 2>&1; then
     echo "$(date '+%F %T') skip ${name}_seed$seed (tested)"; return; fi
-  if [ ! -f "$out/final.zip" ]; then
-    mkdir -p "$out"; echo "$(date '+%F %T') start ${name}_seed$seed"
+  local try rc
+  for try in 1 2 3; do
+    [ -f "$out/final.zip" ] && break
+    # a crash before the first validation row (seen: OLEAUT32 access violation at start-up) is retried from scratch
+    [ -f "$out/validation.csv" ] && [ "$try" -gt 1 ] && break
+    rm -rf "$out"; mkdir -p "$out"; echo "$(date '+%F %T') start ${name}_seed$seed (try $try)"
     (cd "$R/runners" && "$V" run_continuous_ppo.py --out "$out" --seed "$seed" --timesteps 500000 --n-envs 6 --n-steps 512 \
       --eval-every 50000 --eval-episodes 20 --eval-workers 3 ${ARGS[$name]} > "$A/${name}_seed$seed.log" 2>&1)
-    echo "$(date '+%F %T') trained ${name}_seed$seed rc=$?"
-  fi
+    rc=$?
+    echo "$(date '+%F %T') trained ${name}_seed$seed rc=$rc"
+    [ -f "$out/validation.csv" ] || sleep 30
+  done
+  if [ ! -f "$out/final.zip" ]; then echo "$(date '+%F %T') FAILED ${name}_seed$seed (no final.zip)"; return; fi
   (cd "$A" && "$V" select_and_test.py "${name}_seed$seed" --workers 3 > "$A/${name}_seed${seed}_select.log" 2>&1)
   echo "$(date '+%F %T') tested ${name}_seed$seed: $(grep '^TEST' "$A/${name}_seed${seed}_select.log" | tail -1 | cut -c1-160)"
 }
