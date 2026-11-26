@@ -84,7 +84,7 @@ def episode(name, ckpt, cfg_over, seed, cond):
         seen["now"] = {id(v): seen["calls"].get(id(v), True) for v in u.road.vehicles
                        if v is not u.vehicle and vis.visible(v.position, exclude=id(v))}
         last = info.get("pomdp", {})
-        s_rel = P.ego_route_s(env) - cz.s_entry
+        s_rel = P.ego_route_s(env, robust=True) - cz.s_entry
         hud.update(s=s_rel, vis=float(last.get("vis_contiguous_m", 0.0)), ndet=len(last.get("detections", [])))
         hud["commit"] = hud["commit"] or s_rel >= 0.0 or P.committed(s_rel + cz.s_entry, float(u.vehicle.speed), cz)
     P._missed = orig_missed

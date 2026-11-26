@@ -1810,3 +1810,38 @@ Everything else follows 3.20: observation (vehicles in view + visibility feature
 - **FS_creep:** dwell is unchanged or slightly shorter (−0.08 to −0.15 s, p 0.05–0.31), and it commits 0.7 s *earlier* with occlusion.
 - **FS_base:** no occlusion dependence at all.
 - **Reveal contingency (I3):** commit later when the revealed approach is occupied. This holds for FS_creep in all three seeds (p 0.0001–0.004), and for FBC_base s0/s1 and FBC_creep s0. It does not hold for F300.
+
+#### Measurement correction: route-position glitch (2026-11-26, before any 3.23 behaviour result)
+
+**The flaw.** `pomdp.ego_route_s` returns the ego's distance along its route. It looks the ego up by the simulator's closest-lane match. Near the stop line, at low speed, that match sometimes picks the straight-through lane (`ir0→il2`), which overlaps the left-turn lane. The function then fell through and returned the full route length (about 116 m past the conflict-zone entry) for that step. Any commitment test read that step as "inside the zone".
+
+**Where it entered.**
+- **Measurements:** the commitment and dwell metrics of `creep_info.py` (3.18, 3.17 behaviour, 3.22 descriptives), the renderer, and the diagnostics of 3.8–3.15.
+- **Observation:** the conflict-zone features of the F, F300, FBC and FS arms (`cz_features`). On a glitch step those policies were told they were inside the zone.
+- **Not affected:** every outcome (success, collision, timeout) and every primary test on outcomes, including 3.21, 3.22 Q1 and 3.17 R1/R2. The 3.20/3.23 arms do not use `cz_features`.
+
+**How often.** Steps with the glitch value, in the stored 3.18/3.17 step logs (seeds 580000–580299):
+- C1: 0 of 300 episodes;
+- F300: 0–6;
+- FBC: 0–2;
+- FS_base: 3–7;
+- FS_creep: 2–18.
+
+In the 3.22 logs: C5 s0 has 7–11 of 300 episodes; the other policies 0–2.
+
+**Fix.**
+- `ego_route_s(env, robust=True)` projects the ego onto the nearest lane of its own route.
+- The observation keeps the plain version, so trained policies see the environment they were trained in.
+- `creep_info.py` and `render_pomdp.py` now use the robust version. The 3.23 behaviour analysis (`creep_info.py --mutual`, not yet run) therefore uses it. This is a measurement fix, made before any 3.23 behaviour data exist.
+
+**Re-analysis of the stored logs** (glitch steps dropped, commitment recomputed as the first step with s ≥ 0 or v²/12 > −s):
+
+| policy | I3 p (one-sided), as reported → corrected | reveal→commit median, empty / occupied (corrected) | I1 Δ dwell, as reported → corrected |
+|---|---|---|---|
+| C1 | 4e-4 → 4e-4 | 1.0 / 1.2 s | −0.26 → −0.26 s |
+| F300 s0 / s1 / s2 | 0.10 / 0.27 / 0.89 → 0.12 / 0.30 / 0.89 | 1.0 / 1.0 s | +0.20 / +0.17 / +0.14 → +0.20 / +0.20 / +0.13 s |
+| FBC_creep s0 | 5e-7 → 5e-7 | 0.8 / 1.0 s | +0.50 → +0.50 s |
+| FBC_base s0 | 2e-4 → 1e-4 | 1.0 / 1.2 s | +0.51 → +0.50 s |
+| FS_creep s0 / s1 / s2 | 1e-5 / 1e-3 / 4e-3 → 4e-6 / 3e-4 / 9e-3 | 0.8 / 1.4, 1.2 / 1.6, 0.8 / 1.0 s | −0.14 / −0.08 / −0.15 → −0.20 / −0.08 / −0.18 s |
+
+No reading changes. 3.18 stands as reported (I1 and I2 positive, I3 null for F300). FS_creep's reveal contingency holds in all three seeds after the correction.

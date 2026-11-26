@@ -13,3 +13,4 @@ Notes
   rollout script is fixed for reruns, and the rebuild is then skipped.
 - One training seed per policy; the means mix successes, collisions and timeouts. On the time axis a
   point is drawn only while at least 25 of 50 episodes are running.
+| `fig_occlusion_speed_profiles.png` | No building vs realistic occlusion (mutual line of sight + 1.5 s NPC reaction), same 50 seeds 580000-580049. Mean speed +- 1 SD against position relative to the conflict-zone entry, with the mean commitment point. MDP-trained C5 s0, C1 s1, C4 s0 (left) vs POMDP-trained FS_creep s0/s1, FS_base s0 (right; trained under the old occlusion, p_detect 0.7). | `agv-artifacts/pomdp_v2/info_profiles/profiles.csv` | `occlusion_speed_rollouts.py`, then `plot_occlusion_speed_profiles.py` (drops route-position glitch steps, see pomdp_v2 report) |

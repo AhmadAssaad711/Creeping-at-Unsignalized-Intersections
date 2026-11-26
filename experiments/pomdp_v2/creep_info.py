@@ -67,7 +67,7 @@ def _work(job):
             obs, _, done, _, info = env.step(a)
             k += 1
             ego = u.vehicle
-            s_rel = P.ego_route_s(env) - cz.s_entry
+            s_rel = P.ego_route_s(env, robust=True) - cz.s_entry
             v = float(ego.speed)
             last = info.get("pomdp", {})
             vis = float(last.get("vis_contiguous_m", math.nan))
