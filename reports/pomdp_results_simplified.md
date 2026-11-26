@@ -98,10 +98,12 @@ FS_creep = trained from scratch under the POMDP with the creeping reward. Reveal
 
 | | empty road | occupied road | p (one-sided) |
 |---|---|---|---|
-| FS_creep s0 (median) | 0.8 s | 1.2 s | 1e-5 |
-| FS_creep s1 | 1.2 s | 1.4 s | 0.001 |
-| FS_creep s2 | 0.8 s | 1.0 s | 0.004 |
-| F300 s0-s2 | 1.0 s | 1.0 s | 0.10-0.90 |
+| FS_creep s0 (median) | 0.8 s | 1.4 s | 4e-6 |
+| FS_creep s1 | 1.2 s | 1.6 s | 3e-4 |
+| FS_creep s2 | 0.8 s | 1.0 s | 0.009 |
+| F300 s0-s2 | 1.0 s | 1.0 s | 0.12-0.89 |
+
+(Corrected for the route-position glitch, pomdp_v2 report, "Measurement correction" after 3.17.)
 | FS_base | commits before the reveal | | – |
 
 - All three seeds go faster when the revealed road is empty and hold 0.2-0.4 s longer when it is not.
