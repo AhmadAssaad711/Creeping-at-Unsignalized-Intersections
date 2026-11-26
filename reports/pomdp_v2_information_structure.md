@@ -1774,3 +1774,39 @@ Everything else follows 3.20: observation (vehicles in view + visibility feature
 - **Confirmatory analysis:** P1, P2 and Holm are computed on seeds 0–4 only. Any summary printed after seeds 0–2 finish is labelled interim and descriptive by the script, and is not used for the conclusion.
 - **Unchanged:** everything else, including the tests, readings, budget and test seeds.
 - **Queue:** seeds 3–4 start when seeds 0–2 finish training (`pomdp_v2_queue_323b.sh`).
+
+#### 3.17 Results (2026-11-26)
+
+**Scenario.** This is the old occlusion: NPCs see the ego through the building (3.21b). The other settings are p_detect 0.7 and the F observation. Test results are on the 250 test seeds; the creep-zone speed is in m/s.
+
+| arm | seed 0 S / C / T | seed 1 | seed 2 | mean S / C / T | creep-zone speed |
+|---|---|---|---|---|---|
+| FBC_creep | 82.8 / 7.2 / 10.0 | 88.8 / 2.8 / 8.4 | 88.0 / 4.8 / 7.2 | 86.5 / 4.9 / 8.5 | 3.5 |
+| FBC_base | 78.4 / 5.6 / 16.0 | 85.6 / 3.2 / 11.2 | 85.2 / 1.6 / 13.2 | 83.1 / 3.5 / 13.5 | 3.6 |
+| FS_creep | 92.0 / 4.0 / 4.0 | 92.4 / 2.8 / 4.8 | 92.0 / 6.0 / 2.0 | **92.1 / 4.3 / 3.6** | 4.2 |
+| FS_base | 76.4 / 23.6 / 0.0 | 0.0 / 0.0 / 100 | 76.4 / 23.6 / 0.0 | 50.9 / 15.7 / 33.3 | 9.0 (s0, s2) |
+
+**Tests** (pooled exact McNemar on success; discordant counts are base : creep; Holm over R1 and R2):
+- **R1, FBC_base vs FBC_creep:** 32 : 58, p 0.008 (Holm 0.008).
+  - Per seed: 12 : 23, 9 : 17 and 11 : 18. All three favour creep; none is significant alone.
+  - Timeouts 61 : 24 (p 7e-5); collisions 21 : 32 (p 0.17).
+- **R2, FS_base vs FS_creep:** 31 : 340, p 7e-67.
+  - Per seed: 15 : 54, 0 : 231 and 16 : 55. All three favour creep, each with p < 1e-6.
+  - Collisions 112 : 26 (p 7e-14); timeouts 238 : 15.
+- **Descriptive, FBC_creep vs FS_creep:** success 39 : 81 (p 0.0002), in favour of the scratch start.
+
+**Reading (as pre-registered: "R1 and/or R2 favour creep").**
+- **Under this POMDP, the creeping reward trains the better policy from either start.**
+- **From scratch the gap is large.** Without the creeping term, PPO either drives through the creep zone at 9 m/s and collides in 24 % of episodes (seeds 0 and 2), or never crosses (seed 1, 100 % timeouts). That is the same bimodal failure as the MDP base reward.
+- **From the creeping BC start the gap is smaller.** It works mainly through timeouts: the base reward hesitates more.
+- **Emergence check.** FS_creep approaches at 4.0–4.4 m/s (< 5 m/s), so slow approach is learned from scratch with the creeping term. FS_base never learns it (9 m/s, or not moving). Slow approach did not emerge without the creeping term.
+
+**Limits.**
+- **The scenario's occlusion is not hazardous** (3.21, 3.21b), and 3.17 has no no-occlusion control. So it shows that the creeping reward is better under *this* POMDP, not that it is better *because of* occlusion. The scratch base-reward failures look like the MDP ones, which points to a general effect.
+- **3.23 answers the occlusion-specific question** with realistic occlusion and a control.
+
+**Behaviour (3.18 metrics on the 3.17 arms, occlusion on vs off, seeds 580000–580299).**
+- **FBC arms:** dwell is 0.27–0.51 s longer with occlusion (all p < 1e-4), more than F300 (+0.14–0.20 s).
+- **FS_creep:** dwell is unchanged or slightly shorter (−0.08 to −0.15 s, p 0.05–0.31), and it commits 0.7 s *earlier* with occlusion.
+- **FS_base:** no occlusion dependence at all.
+- **Reveal contingency (I3):** commit later when the revealed approach is occupied. This holds for FS_creep in all three seeds (p 0.0001–0.004), and for FBC_base s0/s1 and FBC_creep s0. It does not hold for F300.
