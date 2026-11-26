@@ -225,3 +225,58 @@ python research/creeping/runners/run_continuous_ppo.py --init <bc>/bc_policy.zip
 # selection (100-episode re-validation of the top 3) and 250-episode test
 python <artifacts>/ablations/select_and_test.py <run_dir_name>
 ```
+
+## 10. Creeping reward from scratch: 5 seeds and term ablations (pre-registered 2026-11-26, before training)
+
+**Why.** From scratch, the base reward failed in both seeds (C4 s0 rushes: 70 / 30 / 0; C4 s1 never crosses:
+0 / 0 / 100), and the creeping reward gave the best policy so far (C5 s0: 95.6 / 4.4 / 0). That is one C5 seed
+and two C4 seeds. This study makes the comparison confirmatory and asks which creeping term does the work.
+
+**Arms.** All from scratch, w_creep = 1 unless stated. Everything else as C4/C5: 500k steps, 6 envs × 512,
+lr 3e-4 → 3e-5, entropy 0.001, log-std −0.5, no critic warm-up, validation every 50k on 20 episodes,
+training env seeds 400000 + 1000 × seed.
+
+| arm | reward | seeds | new runs |
+|---|---|---|---|
+| C4 | base only (w_creep = 0) | 0–4 | 2, 3, 4 |
+| C5 | base + all creeping terms | 0–4 | 1, 2, 3, 4 (the earlier s1 never trained past step 0) |
+| K1 | C5 without the band bonus (creep_band_bonus = 0) | 0–4 | all |
+| K2 | C5 without the too-fast penalty (creep_fast_penalty = 0) | 0–4 | all |
+| K3 | C5 without the stopping penalty (creep_idle_penalty = 0) | 0–4 | all |
+| K4 | C5 without the conflict term (creep_conflict_bonus = creep_conflict_penalty = 0) | 0–4 | all |
+
+**Simulator speed-up, behaviour-preserving.** New runs set `HIGHWAY_ENV_FAST=1`. It enables three rewrites in
+the simulator: the rectangle-overlap test builds its rotation once per rectangle and stops at the first hit;
+the regulation's path check prefilters boxes with a vectorised squared distance, then applies the original
+test; the closest-lane search evaluates lanes in order of a bounding-box lower bound and stops early. Each
+keeps the original arithmetic on every value that decides an outcome. Before launch, the new code must
+reproduce the original trajectories bit for bit (20 episodes, all vehicles, every step). **If it does not,
+the existing C4 s0/s1 and C5 s0 are retrained with the new code instead of being pooled.**
+
+**Selection and test.** As every MDP run: top 3 checkpoints by 20-episode validation → 100-episode
+re-validation (410020–410119) → best → 250 test episodes (201000–201049 + 430000–430199).
+
+**Tests.**
+- **T1 (primary): C5 vs C4** on success, pooled exact McNemar over 5 seeds × 250 paired episodes, two-sided,
+  α 0.05. Per-seed results are always shown.
+- **Failure modes (primary).** Each selected policy is classified on its test episodes: *freeze* if
+  timeouts ≥ 50 %; else *rush* if the mean creep-zone speed is > 6 m/s; else *creep*. Count of non-creep
+  policies, C4 vs C5: Fisher exact, two-sided.
+- **T2 (secondary): each K arm vs C5** on success, pooled McNemar, Holm over the four. A significant drop means
+  the term is needed to learn from scratch. Failure modes are reported per arm.
+- Collisions and timeouts for every comparison; creep-zone speed and stopped time per arm.
+
+**Predictions, fixed now from the reward analysis (no new result seen):**
+- K2 (no too-fast penalty) brings back rushing; K3 (no stopping penalty) brings back freezing.
+- K1: the band bonus is the positive signal that pulls the policy into the band; without it some seeds may
+  freeze or rush. No direction is predicted for K4.
+
+**Reading.**
+- **T1 favours C5 and C4 has more non-creep policies:** the creeping reward is what makes the task learnable
+  from scratch. That is the MDP headline.
+- **T1 null:** C4 s0/s1 were unlucky seeds; report it.
+- **T2:** a term whose removal lowers success, or brings back a failure mode, is necessary. A term whose
+  removal changes nothing is not necessary in this setting.
+
+**Compute.** 27 new runs, 13.5 M steps. The queue (`agv-artifacts/continuous/ablations/scratch_terms.sh`) runs
+3 trainings at a time at idle CPU priority, so 3.23 keeps the machine until it finishes.
