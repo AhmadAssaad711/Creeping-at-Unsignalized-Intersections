@@ -67,6 +67,22 @@ def episode(name, ckpt, cfg_over, seed, cond):
                 cv2.line(img, sp, pix(v.position), (0, 170, 0), 1, cv2.LINE_AA)
             fp = np.array([pix(p) for p in P.footprint(v.position, v.heading, v.LENGTH, v.WIDTH)], np.int32)
             cv2.polylines(img, [fp], True, col, 2, cv2.LINE_AA)
+            # NPC's awareness of the ego (label under the car, NPCs within 50 m). One-sided occlusion: the NPC's
+            # right-of-way logic ignores the building. Mutual: blind while the line of sight is blocked, then the
+            # regulation's own reaction clock (started at its first conflict check with the ego in sight).
+            if cond in ("occ", "occm") and np.linalg.norm(np.asarray(v.position) - np.asarray(ego.position)) < 50:
+                road = u.road
+                blocked = any(road._segment_blocked(P.sensor_point(ego), v.position, r) for r in rects)
+                if cond == "occ":
+                    lab, lc = ("sees ego THROUGH wall", (160, 0, 160)) if blocked else ("sees ego", (0, 120, 0))
+                elif blocked:
+                    lab, lc = "blind to ego", (200, 0, 0)
+                else:
+                    t0 = getattr(road, "_ego_seen_at", {}).get(id(v))
+                    left = None if t0 is None else float(getattr(road, "ego_reaction_time", 0) or 0) - (road._time - t0)
+                    lab, lc = (f"reacting {left:.1f}s", (220, 110, 0)) if left is not None and left > 0 else ("sees ego", (0, 120, 0))
+                px, py = pix(v.position)
+                cv2.putText(img, lab, (px - 30, py + 22), cv2.FONT_HERSHEY_SIMPLEX, 0.38, lc, 1, cv2.LINE_AA)
         x, y = pix(ego.position)
         cv2.putText(img, "EGO", (x - 14, y - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 90, 200), 2, cv2.LINE_AA)
         frames.append((img, float(u.time), float(ego.speed), dict(hud)))
@@ -96,7 +112,7 @@ def episode(name, ckpt, cfg_over, seed, cond):
         img = img.copy()
         cv2.rectangle(img, (0, 0), (img.shape[1], 84), (255, 255, 255), -1)
         put = lambda s, y, c=(0, 0, 0), w=1: cv2.putText(img, s, (6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, c, w, cv2.LINE_AA)
-        put(f"{name}   seed {seed}   occlusion {dict(occ='ON', occm='ON (mutual, NPC reaction 1.5 s)').get(cond, 'OFF')}", 16)
+        put(f"{name}   seed {seed}   occlusion {dict(occ='ON (one-sided: NPCs see through the building)', occm='ON (mutual line of sight, NPC reaction 1.5 s)').get(cond, 'OFF')}", 16)
         put(f"t={t:5.2f}s  v={v:4.1f} m/s  accel={h['a']:+4.1f}  to zone={-h['s']:5.1f} m", 34)
         put(f"visible approach={h['vis']:4.0f} m  detections={h['ndet']}  {'COMMITTED' if h['commit'] else 'not committed'}",
             52, (0, 0, 160) if h["commit"] else (0, 0, 0))
