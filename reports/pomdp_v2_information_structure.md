@@ -1878,3 +1878,47 @@ No reading changes. 3.18 stands as reported (I1 and I2 positive, I3 null for F30
 - **K1 (no band bonus):** creeping speeds no longer pay. Expect freeze or rush in ≥ 2 of 5 seeds.
 - **K2 (no too-fast penalty):** no prediction on direction. Under occlusion, rushing is punished by collisions, so K2 may still creep.
 - **K4 (no TTC conflict term):** creeps in most seeds, with more collisions than OCM_creep.
+
+### 3.25 Inside the policy: attention and the need for information, MDP vs POMDP (pre-registered 2026-11-28, before running)
+
+**Question.** How does a policy trained under mutual occlusion represent the need for information, and how does that differ from a policy trained without occlusion?
+
+**Network.**
+- The ego's query attends over the visible vehicle tokens only (distance-biased softmax). Hidden cars are absent.
+- The two visibility features (contiguous visible length of o1, visible fraction) do not pass through attention. They join the head directly, next to the attention context and the ego/route values.
+- So the need for information can show up in two places: (i) where attention goes, among the cars that are visible; (ii) how much the action and value depend on the visibility input.
+
+**Policies.**
+- OCM_creep s0–4: trained under mutual occlusion.
+- NO_creep s0–4: same network, observation and reward, trained without the building. This is the matched control.
+- C5 s0 and C1 s1: MDP-trained creepers. Attention only; they have no visibility input.
+- NO_base s0 and OCM_base s3: non-creeping policies that cross (rushers).
+
+**Rollouts.**
+- 50 episodes per policy (seeds 610000–610049), with the building (mutual occlusion, 1.5 s reaction) and without it.
+- Position measured relative to the conflict-zone entry with the robust route position.
+- Commitment: first step with v²/12 > distance to the zone, or inside the zone.
+
+**Measures (per step).**
+- **Attention:** the weight on each visible car, with cars labelled by road. o1 is the occluded conflicting approach.
+  - Attention share on o1 cars.
+  - Share at commitment, for episodes with an o1 car visible at commitment.
+- **Visibility attribution:**
+  - Δa_vis = a(observation) − a(same observation with the visibility features replaced by the building-free values at the same ego pose).
+  - Same for the critic value: ΔV_vis.
+  - Negative Δa_vis means the policy brakes because it cannot see.
+- **Traffic attribution:**
+  - Δa_cars = a(observation) − a(vehicle tokens removed, observed TTCs set to "none").
+  - The two-factor Shapley split of the total is reported alongside.
+- **Closed-loop clamp:** OCM_creep and NO_creep under mutual occlusion, with the visibility features replaced by the building-free values at every step. Same 50 seeds.
+
+**Hypotheses and tests** (5 seeds per arm, so seed-level tests are weak and reported as such):
+- **H1 (the need for information lives in the visibility input).** Under mutual occlusion, OCM_creep's mean Δa_vis in the last 10 m before the zone is negative, and more negative than NO_creep's.
+  - Test: one-sided Mann–Whitney on the 5 vs 5 seed means; the minimum attainable p is 0.004.
+  - Without the building, both are about 0 by construction, which serves as a check.
+- **H2 (the clamp removes creeping).** Clamped OCM_creep commits faster than unclamped OCM_creep.
+  - Test: Wilcoxon on paired episodes per seed, then a sign test over seeds.
+  - Prediction: the clamped commit speed moves at least halfway towards OCM_creep's commit speed without the building.
+- **H3 (attention at commitment).** With an o1 car visible at commitment, creeping policies put a larger attention share on o1 cars at commitment than the rushers do.
+  - Descriptive, with per-policy means and bootstrap CIs.
+- **MDP vs POMDP (descriptive).** Profiles of attention share on o1 and of Δa_vis against position, OCM_creep vs NO_creep vs C5/C1.
