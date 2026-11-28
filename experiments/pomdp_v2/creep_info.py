@@ -33,7 +33,8 @@ def policies():
     """name -> (checkpoint, cfg). C1: frozen MDP policy (203 inputs); F300_s*: selected step-5 checkpoints."""
     study = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
     pol = {"C1": (str(PI.INIT), dict(T.run_cfg("D"), visibility_features=False))}
-    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base", "OCM_creep", "OCM_base"):
+    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base", "OCM_creep", "OCM_base",
+                "OCM_K1", "OCM_K2", "OCM_K3", "OCM_K4"):
         if arm not in T.ARMS:
             continue
         for s in (0, 1, 2, 3, 4):

@@ -97,6 +97,13 @@ for _r in ("creep", "base"):
     ARMS[f"OCM_{_r}"] = dict(ARMS[f"OC_{_r}"], mutual_occlusion=True, npc_reaction_time=1.5)
     BUDGET[f"OCM_{_r}"] = dict(BUDGET[f"OC_{_r}"])
     INIT_OF[f"OCM_{_r}"] = None
+# Section 3.24 (pre-registered 2026-11-28): creeping-term ablation under mutual occlusion. OCM_creep with one term
+# removed; everything else (observation, scratch start, budget, seeds 0-4) as OCM_creep.
+for _k, _off in (("K1", dict(creep_band_bonus=0.0)), ("K2", dict(creep_fast_penalty=0.0)),
+                 ("K3", dict(creep_idle_penalty=0.0)), ("K4", dict(creep_conflict_bonus=0.0, creep_conflict_penalty=0.0))):
+    ARMS[f"OCM_{_k}"] = dict(ARMS["OCM_creep"], **_off)
+    BUDGET[f"OCM_{_k}"] = dict(BUDGET["OCM_creep"])
+    INIT_OF[f"OCM_{_k}"] = None
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
