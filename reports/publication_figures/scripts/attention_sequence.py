@@ -62,24 +62,37 @@ def episode(name, seed, render):
         st = dict(t=t, s=s_rel, v=float(ego.speed), vis_m=float(o[NTOK * TOK + AUX] * 60), a=float(to_acc(mu[0])),
                   da_vis=float(to_acc(mu[1]) - to_acc(mu[0])),
                   att={id(v): float(w[i]) for i, v in enumerate(seen)},
-                  lane={id(v): str(v.lane_index[0]) for v in u.road.vehicles if v is not ego})
+                  lane={id(v): str(v.lane_index[0]) for v in u.road.vehicles if v is not ego},
+                  # o1 approach cars upstream of the conflict zone: id -> (metres to the CZ, speed, visible to the ego)
+                  o1={id(v): (d, float(v.speed), id(v) in {id(x) for x in seen}) for v in u.road.vehicles if v is not ego
+                      for d in [P.approach_coordinate(cz, v.position, v.lane_index)] if d is not None},
+                  near=min(((float(np.linalg.norm(np.asarray(v.position) - ep)), str(v.lane_index[0])) for v in u.road.vehicles
+                            if v is not ego), default=(np.inf, "")))   # nearest car (the collision partner on the last step)
         if render:
-            f = u.render()
-            pix = lambda p: tuple(int(round(c)) for c in u.viewer.sim_surface.pos2pix(float(p[0]), float(p[1])))
-            st["frame"] = np.asarray(f).copy()
-            st["geo"] = dict(sensor=pix(P.sensor_point(ego)), ego=pix(ego.position), centre=pix((0.0, 0.0)),
-                             cars=[(id(v), [pix(p) for p in P.footprint(v.position, v.heading, v.LENGTH, v.WIDTH)], pix(v.position))
-                                   for v in u.road.vehicles if v is not ego],
-                             rects=[[pix((x0, y0)), pix((x1, y0)), pix((x1, y1)), pix((x0, y1))] for x0, x1, y0, y1 in (rects or [])])
+            capture(u, st, P, ego, rects)
         steps.append(st)
         a, _ = m.predict(o, deterministic=True)
         obs, _, term, trunc, info = env.step(a); done = term or trunc; t += 0.2
+    if render:   # the terminal frame (e.g. the impact), no policy readout
+        last = dict(steps[-1], t=t, att={}, final=True)
+        capture(u, last, P, u.vehicle, rects)
+        steps.append(last)
     env.close()
     for st in steps:
         st["committed"] = st["s"] >= 0 or st["v"] ** 2 / 12 > -st["s"]
     ci = next((i for i, st in enumerate(steps) if st["committed"]), None)
     oc = "collision" if info.get("crashed") else ("success" if info.get("arrived") else "timeout")
     return steps, ci, oc
+
+
+def capture(u, st, P, ego, rects):
+    f = u.render()
+    pix = lambda p: tuple(int(round(c)) for c in u.viewer.sim_surface.pos2pix(float(p[0]), float(p[1])))
+    st["frame"] = np.asarray(f).copy()
+    st["geo"] = dict(sensor=pix(P.sensor_point(ego)), ego=pix(ego.position), centre=pix((0.0, 0.0)),
+                     cars=[(id(v), [pix(p) for p in P.footprint(v.position, v.heading, v.LENGTH, v.WIDTH)], pix(v.position))
+                           for v in u.road.vehicles if v is not ego],
+                     rects=[[pix((x0, y0)), pix((x1, y0)), pix((x1, y1)), pix((x0, y1))] for x0, x1, y0, y1 in (rects or [])])
 
 
 def o1_att(st):
