@@ -1922,3 +1922,39 @@ No reading changes. 3.18 stands as reported (I1 and I2 positive, I3 null for F30
 - **H3 (attention at commitment).** With an o1 car visible at commitment, creeping policies put a larger attention share on o1 cars at commitment than the rushers do.
   - Descriptive, with per-policy means and bootstrap CIs.
 - **MDP vs POMDP (descriptive).** Profiles of attention share on o1 and of Δa_vis against position, OCM_creep vs NO_creep vs C5/C1.
+
+#### 3.25 results (2026-11-28)
+
+**Data.** All 38 jobs completed (`inside_policy/`), 50 episodes each. The token-to-car mapping was exact on every step (map_ok 1.000). Analysis: `inside_analysis.py`. Figure: `publication_figures/fig_pomdp_inside_policy_profiles.png`.
+
+**H1: supported.** In the last 10 m before the zone, under mutual occlusion, OCM_creep's acceleration is lower than it would be with building-free visibility by 0.67 m/s² on average. The per-seed values are −0.51, −0.82, −0.60, −0.61 and −0.80. For NO_creep the figure is 0.28 m/s² (−0.32, −0.26, −0.52, −0.21, −0.11). One-sided Mann–Whitney p = 0.008 (5 vs 5). Without the building both are exactly 0, as they must be. Descriptively, over the whole approach:
+- OCM_creep's visibility-driven braking peaks at −1.68 m/s², 17 m before the zone, and averages −1.08 m/s² over the last 40 m. NO_creep peaks at −0.66 m/s² (9 m before) and averages −0.39 m/s².
+- The braking vanishes about 3 m before the zone, where the view opens.
+- The critic shows the same split. With the true observation, the value is lower than with building-free visibility by 4.4 for OCM_creep and by 1.3 for NO_creep: the POMDP-trained critic prices the missing view about 3× higher.
+
+**H2: supported.** Clamping the visibility input to building-free values makes OCM_creep commit faster in all 5 seeds (per-seed Wilcoxon p from 1e-8 to 0.013; sign test p = 0.031).
+- Speed at commitment rises from 3.2–3.9 m/s to 4.7–6.5 m/s. That overshoots OCM_creep's own speed without the building (4.1–4.7 m/s): the pre-registered "at least halfway" is met, at 2.3–3.2 times the distance.
+- Collisions rise from 6–16 % to 16–30 % per seed (50 episodes each, descriptive).
+- NO_creep also commits faster when clamped (5/5 seeds, +0.5 to +1.3 m/s), by less.
+- Reading: the visibility input causes the slow approach. Telling the policy it can see removes the creep and costs safety.
+
+**H3: not supported (prediction wrong).** At commitment with an o1 car visible, the attention share on o1 cars is:
+
+| policy | o1 attention share | 95 % CI | episodes |
+|---|---|---|---|
+| OCM_creep | 0.27 | [0.23, 0.31] | 173 |
+| NO_creep | 0.35 | [0.30, 0.39] | 158 |
+| C5 | 0.30 | [0.20, 0.40] | 33 |
+| C1 | 0.31 | [0.22, 0.40] | 39 |
+| NO_base s0 (rusher) | 0.74 | [0.68, 0.80] | 11 |
+| OCM_base s3 (rusher) | 0.75 | [0.59, 0.88] | 13 |
+
+The rushers concentrate more attention on o1, not less. Descriptively:
+- When a rusher commits, it sees about 5 cars and only 14–19 m of o1. Any o1 car it sees is close, and it is the threat.
+- Creepers commit seeing 7–8 cars and 46–48 m of o1, and spread their attention across them.
+- Attention is a softmax over the visible cars, so its share mostly reflects how many cars are visible and how close they are, not a search for information.
+
+**What this says about where the need for information lives.**
+- It is not in attention. The network cannot attend to a car it does not see, and the attention profiles of all creeping policies (POMDP- or MDP-trained) are alike: attention on o1 rises from 0 to 0.2–0.3 as the view opens, about 10–4 m before the zone.
+- It lives in the visibility input to the head. The policy trained under occlusion has learned to brake on "I cannot see the road" well before any car appears, and to release exactly as the view opens. The matched policy trained without the building does so 2.5–3 times more weakly.
+- The clamp shows this input is causal.
