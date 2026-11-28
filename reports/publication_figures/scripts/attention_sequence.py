@@ -66,8 +66,9 @@ def episode(name, seed, render):
                   # o1 approach cars upstream of the conflict zone: id -> (metres to the CZ, speed, visible to the ego)
                   o1={id(v): (d, float(v.speed), id(v) in {id(x) for x in seen}) for v in u.road.vehicles if v is not ego
                       for d in [P.approach_coordinate(cz, v.position, v.lane_index)] if d is not None},
-                  near=min(((float(np.linalg.norm(np.asarray(v.position) - ep)), str(v.lane_index[0])) for v in u.road.vehicles
-                            if v is not ego), default=(np.inf, "")))   # nearest car (the collision partner on the last step)
+                  near=min(((float(np.linalg.norm(np.asarray(v.position) - ep)), str(v.lane_index[0]), id(v)) for v in u.road.vehicles
+                            if v is not ego), default=(np.inf, "", None)),   # nearest car (the collision partner on the last step)
+                  pos={id(v): (float(v.position[0]), float(v.position[1])) for v in u.road.vehicles if v is not ego})
         if render:
             capture(u, st, P, ego, rects)
         steps.append(st)
