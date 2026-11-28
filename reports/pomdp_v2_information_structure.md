@@ -1775,6 +1775,55 @@ Everything else follows 3.20: observation (vehicles in view + visibility feature
 - **Unchanged:** everything else, including the tests, readings, budget and test seeds.
 - **Queue:** seeds 3–4 start when seeds 0–2 finish training (`pomdp_v2_queue_323b.sh`).
 
+#### 3.23 Results (2026-11-28, seeds 0–4, confirmatory)
+
+**Test outcomes.** Each arm is tested in its own training condition: 250 test episodes per seed, success / collision / timeout in %.
+
+| arm | seed 0 | seed 1 | seed 2 | seed 3 | seed 4 | mean | creep-zone speed (m/s) |
+|---|---|---|---|---|---|---|---|
+| OCM_creep | 89.2 / 6.4 / 4.4 | 88.0 / 5.2 / 6.8 | 90.8 / 1.6 / 7.6 | 85.2 / 6.0 / 8.8 | 90.8 / 4.0 / 5.2 | **88.8 / 4.6 / 6.6** | 4.1 |
+| OCM_base | 0 / 0.8 / 99.2 | 0 / 1.2 / 98.8 | 0 / 0 / 100 | 65.6 / 33.6 / 0.8 | 0 / 0.4 / 99.6 | 13.1 / 7.2 / 79.7 | 1.9 |
+| NO_creep | 90.4 / 5.6 / 4.0 | 92.0 / 5.6 / 2.4 | 93.2 / 2.8 / 4.0 | 90.0 / 7.6 / 2.4 | 91.6 / 2.4 / 6.0 | 91.4 / 4.8 / 3.8 | 4.7 |
+| NO_base | 76.0 / 24.0 / 0 | 75.6 / 24.4 / 0 | 76.4 / 23.6 / 0 | 0 / 0 / 100 | 0 / 0 / 100 | 45.6 / 14.4 / 40.0 | 3.7 |
+
+**Primary tests** (pooled exact McNemar; discordant counts are only-first : only-second; Holm over P1 and P2):
+- **P1, OCM_creep vs OCM_base, success:** 971 : 25, p 1e-250. Holm-significant.
+- **P2, interaction** [S(OCM_creep) − S(OCM_base)] − [S(NO_creep) − S(NO_base)]: **+29.8 points [26.1, 33.6]** (episode bootstrap), p < 1e-4. Holm-significant.
+
+**Secondary tests** (pooled McNemar):
+- **Cost of occlusion, base reward:** NO_base vs OCM_base, success 570 : 164 (p 2e-53).
+- **Cost of occlusion, creeping reward:** NO_creep vs OCM_creep.
+  - Success 108 : 75 (p 0.018).
+  - Collisions 54 : 52 (p 0.92).
+  - Timeouts 29 : 64 (p 4e-4).
+  - The creeping arm pays for occlusion only in timeouts, not in collisions.
+- **Under occlusion, creep vs base on collisions:** OCM_creep vs OCM_base 55 : 87 (p 0.009), in favour of creep.
+
+**Reading (as pre-registered).**
+- **P1 favours creep and P2 is positive.** Under realistic (mutual) occlusion, the creeping reward trains the better policy, and its advantage is about 30 points larger than without the building.
+- **Seeds (pre-registered caveat).** The base reward is bimodal across seeds in both conditions:
+  - without the building, 3 seeds rush (76 / 24 / 0) and 2 freeze;
+  - under occlusion, 4 seeds freeze and 1 rushes (65.6 / 33.6 / 0.8).
+- **Most of the interaction is freezing.** Occlusion pushes the base reward from rushing to never crossing. The creeping reward crosses in all 5 seeds in both conditions.
+- **Emergence: no.** OCM_base's low creep-zone speed (1.9 m/s) comes from freezing (79.7 % timeouts), not from creeping. Its one seed that crosses does so at 8.3 m/s.
+
+**Behaviour.** `creep_info.py --mutual`, seeds 580000–580299, mean over 5 training seeds, each policy with the building (mutual occlusion) and without.
+
+| arm | evaluated in | S / C / T % | creep-zone speed | dwell s | commitment position (m before the CZ) | visible o1 at commitment (m) |
+|---|---|---|---|---|---|---|
+| OCM_creep | building | 89.5 / 5.9 / 4.7 | 3.57 | 3.41 | 0.87 | 47.9 |
+| OCM_creep | no building | 90.6 / 7.6 / 1.8 | 4.60 | 2.59 | 1.53 | 47.8 |
+| NO_creep | building | 84.4 / 10.6 / 5.0 | 4.52 | 2.89 | 1.55 | 44.6 |
+| NO_creep | no building | 92.3 / 4.2 / 3.5 | 4.09 | 3.06 | 1.30 | 47.9 |
+| NO_base | building | 38.3 / 21.9 / 39.8 | 5.47 | 1.20 | 3.76 | 27.5 |
+| NO_base | no building | 47.5 / 12.7 / 39.9 | 5.49 | 1.25 | 3.77 | 47.4 |
+| OCM_base | building | 13.3 / 7.3 / 79.5 | 2.01 | 2.09 | 1.47 | 42.2 |
+| OCM_base | no building | 16.3 / 4.5 / 79.3 | 2.07 | 2.37 | 1.70 | 47.8 |
+
+- **Only the creeping policy trained under occlusion adapts to the building.** With the building it is slower in the zone (3.6 vs 4.6 m/s), dwells longer (3.4 vs 2.6 s) and commits closer to the zone (0.9 vs 1.5 m). With the building it also collides less than the creeping policy trained without it (5.9 vs 10.6 %).
+- **NO_base commits with 27.5 m of o1 visible** with the building, against 47.4 m without, and its collisions rise from 12.7 to 21.9 %.
+- **Section 3.25 locates the adaptation inside the policy:** visibility-driven braking.
+
 #### 3.17 Results (2026-11-26)
 
 **Scenario.** This is the old occlusion: NPCs see the ego through the building (3.21b). The other settings are p_detect 0.7 and the F observation. Test results are on the 250 test seeds; the creep-zone speed is in m/s.
