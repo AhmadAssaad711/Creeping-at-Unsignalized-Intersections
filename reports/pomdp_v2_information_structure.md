@@ -1845,3 +1845,36 @@ In the 3.22 logs: C5 s0 has 7–11 of 300 episodes; the other policies 0–2.
 | FS_creep s0 / s1 / s2 | 1e-5 / 1e-3 / 4e-3 → 4e-6 / 3e-4 / 9e-3 | 0.8 / 1.4, 1.2 / 1.6, 0.8 / 1.0 s | −0.14 / −0.08 / −0.15 → −0.20 / −0.08 / −0.18 s |
 
 No reading changes. 3.18 stands as reported (I1 and I2 positive, I3 null for F300). FS_creep's reveal contingency holds in all three seeds after the correction.
+
+### 3.24 Creeping-term ablation under mutual occlusion (pre-registered 2026-11-28, before training)
+
+**Why here and not in the MDP.** The paper now presents creeping as a behaviour for the partially observed problem, so the term ablation belongs in that world. The MDP term ablation (continuous report, section 10, arms K1–K4) is withdrawn before any K run was tested. The MDP C4/C5 five-seed comparison of section 10 is kept as supporting material. The partial MDP K run directories are moved to `continuous/ablations/stopped_partial/` and are not analysed: orphaned processes from the first launch had been training K1–K3 seed 0 into the same directories, so those runs are unusable anyway.
+
+**Arms.** Each is OCM_creep (from scratch, 500k steps, lr 3e-4 → 3e-5, mutual occlusion with 1.5 s NPC reaction, perfect detection, visibility features), with one term removed:
+
+| arm | removed | config |
+|---|---|---|
+| OCM_K1 | band bonus | `creep_band_bonus=0` |
+| OCM_K2 | too-fast penalty | `creep_fast_penalty=0` |
+| OCM_K3 | needless-stop penalty | `creep_idle_penalty=0` |
+| OCM_K4 | TTC conflict term | `creep_conflict_bonus=0`, `creep_conflict_penalty=0` |
+
+- **Seeds:** 0–4. Selection and the 250-episode test are exactly as in 3.23 (`run_training.py select`).
+- **References:** OCM_creep (full reward) and OCM_base (no creeping terms) from 3.23, unchanged.
+- **Simulator:** runs use `HIGHWAY_ENV_FAST=1`, which was verified bit-identical before use.
+
+**Tests.**
+- **T1 (primary):** each K arm vs OCM_creep on success. Exact McNemar, pooled over seeds 0–4 on the shared test episodes, Holm over the four K arms, α = 0.05.
+- **T2 (secondary, no correction):**
+  - the same McNemar test on collision and on timeout;
+  - seed modes (freeze if timeouts ≥ 50 %, else rush if creep-zone speed > 6 m/s, else creep), number of non-creep seeds vs OCM_creep, Fisher exact.
+- **Behaviour (descriptive).** `creep_info.py --mutual`, 300 episodes with the building and 300 without, per policy:
+  - speed at commitment, commitment point, visible road at commitment;
+  - adaptation to the building, defined as speed at commitment with the building minus without (OCM_creep: −0.9 m/s);
+  - for collisions, whether the partner was hidden or visible at commitment.
+
+**Predictions** (written before training; reported whether right or wrong):
+- **K3 (no needless-stop penalty):** freezing returns, ≥ 2 of 5 seeds freeze, as for OCM_base (4 of 5).
+- **K1 (no band bonus):** creeping speeds no longer pay. Expect freeze or rush in ≥ 2 of 5 seeds.
+- **K2 (no too-fast penalty):** no prediction on direction. Under occlusion, rushing is punished by collisions, so K2 may still creep.
+- **K4 (no TTC conflict term):** creeps in most seeds, with more collisions than OCM_creep.
