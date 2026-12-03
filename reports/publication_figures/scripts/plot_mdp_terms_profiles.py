@@ -16,9 +16,8 @@ import matplotlib.pyplot as plt
 A = Path("C:/Users/aha173/agv-artifacts/continuous/ablations")
 D = Path("C:/Users/aha173/agv-artifacts/continuous/profiles_terms")
 OUT = Path(__file__).resolve().parents[1]
-PANELS = [("C4_scratch_baseR", "No creeping terms"), ("C5_scratch_creepR", "Full creeping reward"),
-          ("K1_scratch_creepR_noBand", "− band bonus"), ("K2_scratch_creepR_noFast", "− too-fast penalty"),
-          ("K3_scratch_creepR_noIdle", "− needless-stop penalty"), ("K4_scratch_creepR_noConflict", "− TTC conflict term")]
+# The MDP term arms K1-K4 were withdrawn before testing (term ablation moved to the POMDP, pomdp_v2 report 3.24).
+PANELS = [("C4_scratch_baseR", "No creeping terms (base reward)"), ("C5_scratch_creepR", "Creeping reward")]
 MODE_COL = {"creep": "#2a78d6", "rush": "#eb6834", "freeze": "#1baf7a"}
 INK, MUTED, GRID, SURF, SHADE = "#0b0b0b", "#52514e", "#e6e6e3", "#fcfcfb", "#efeeea"
 GRID_S = np.arange(-40, 31, 1.0)
@@ -37,7 +36,7 @@ def mode_of(run):
 
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
                      "axes.labelcolor": INK})
-fig, axes = plt.subplots(2, 3, figsize=(13, 7.4), sharex=True, sharey=True, facecolor=SURF)
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), sharex=True, sharey=True, facecolor=SURF, squeeze=False)
 for ax, (arm, title) in zip(axes.ravel(), PANELS):
     ax.set_facecolor(SURF)
     ax.axvspan(-12, 20, color=SHADE, lw=0, zorder=0)
@@ -82,13 +81,13 @@ for ax in axes[-1]:
     ax.set_xlabel("position relative to the stop line [m]")
 for ax in axes[:, 0]:
     ax.set_ylabel("speed [m/s]")
-axes[0, 0].text(-11.5, 9.6, "creep zone", color=MUTED, fontsize=8)
+axes[0, 0].text(-11.5, 0.2, "creep zone", color=MUTED, fontsize=8)
 axes[0, 0].text(-39, 2.6, "creep band", color="#2a78d6", fontsize=8, va="center")
 h = [plt.Line2D([], [], color=c, lw=2, label=f"seed mode: {m}") for m, c in MODE_COL.items()]
 fig.legend(handles=h, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.0))
 fig.text(0.01, 0.005, "One line per training seed: mean over 50 test episodes (seeds 201000-201049), band +-1 SD. "
-         "Mode from the 250-episode test: freeze if timeouts >= 50 %, else rush if creep-zone speed > 6 m/s, else creep. "
+         "\nMode from the 250-episode test: freeze if timeouts >= 50 %, else rush if creep-zone speed > 6 m/s, else creep. "
          "S/C/T: success/collision/timeout.", color=MUTED, fontsize=7.5)
-fig.tight_layout(rect=(0, 0.02, 1, 0.965))
+fig.tight_layout(rect=(0, 0.06, 1, 0.94))
 fig.savefig(OUT / "fig_mdp_terms_speed_profiles.png", dpi=150, facecolor=SURF)
 print("saved", OUT / "fig_mdp_terms_speed_profiles.png")

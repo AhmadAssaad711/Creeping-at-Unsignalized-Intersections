@@ -1928,6 +1928,48 @@ No reading changes. 3.18 stands as reported (I1 and I2 positive, I3 null for F30
 - **K2 (no too-fast penalty):** no prediction on direction. Under occlusion, rushing is punished by collisions, so K2 may still creep.
 - **K4 (no TTC conflict term):** creeps in most seeds, with more collisions than OCM_creep.
 
+#### 3.24 results (2026-12-01)
+
+All 20 K runs were trained, selected and tested (250 episodes), and run through `creep_info.py --mutual`. Analysis: `term_ablation.py --set K`; table: `summary/term_ablation_K.csv`. Values are means over 5 seeds with 95 % seed-bootstrap CIs.
+
+| arm | S % | C % | T % | seed modes | creep-zone speed | dwell (s) | commits before zone (m) |
+|---|---|---|---|---|---|---|---|
+| full creeping | 88.8 [86.9, 90.5] | 4.6 [3.0, 6.0] | 6.6 [5.2, 7.9] | 5 creep | 3.57 [3.35, 3.82] | 3.41 [3.21, 3.60] | 0.87 [0.76, 1.00] |
+| − band bonus (K1) | 88.3 [83.2, 92.2] | 7.4 [3.3, 12.9] | 4.2 [1.5, 7.4] | 5 creep | 3.44 [3.10, 3.76] | 3.64 [3.21, 4.07] | 0.81 [0.67, 0.95] |
+| − too-fast penalty (K2) | 83.3 [79.0, 86.5] | 7.2 [3.0, 12.2] | 9.5 [7.4, 11.4] | 5 creep | 4.77 [3.88, 5.66] | 2.65 [1.99, 3.32] | 1.64 [0.98, 2.30] |
+| − needless-stop penalty (K3) | 69.8 [34.4, 90.0] | 6.0 [2.3, 10.2] | 24.2 [4.9, 62.1] | 4 creep, 1 freeze | 2.64 [1.50, 3.42] | 3.87 [3.47, 4.26] | 0.70 [0.45, 0.95] |
+| − TTC term (K4) | 88.9 [86.9, 90.9] | 4.6 [2.8, 6.2] | 6.6 [5.4, 7.4] | 5 creep | 3.72 [3.42, 4.02] | 3.51 [3.16, 3.86] | 1.03 [0.92, 1.15] |
+| no creeping terms | 13.1 [0.0, 39.4] | 7.2 [0.3, 20.4] | 79.7 [40.2, 99.7] | 4 freeze, 1 rush | 2.01 [0.28, 5.26] | 2.09 [1.33, 2.60] | 1.47 [0.39, 3.43] |
+
+**T1** (success vs full creeping, exact McNemar pooled over seeds, Holm):
+
+| arm | Holm p | result |
+|---|---|---|
+| K1 | 1 | no difference |
+| K2 | 3e-5 | worse by 5.5 points |
+| K3 | 1e-38 | worse, driven entirely by seed 4, which freezes (0 % success); the other four seeds reach 81–91 % |
+| K4 | 1 | no difference |
+
+**T2** (no correction):
+- **Collisions:** K1 more (p 0.002); K2 more (p 0.006).
+- **Timeouts:**
+  - K1 fewer (p 0.002);
+  - K2 more (p 0.002);
+  - K3 more (p 1e-40, from the frozen seed).
+- **Non-creep seeds:** no arm differs from full creeping (Fisher p 1; K3 1/5).
+
+**Predictions:**
+- **K3 (≥ 2/5 freeze): not met.** Only 1 of 5 seeds froze, but the direction matches: it is the only arm with a freezing seed.
+- **K1 (≥ 2/5 freeze or rush): not met.** 5 of 5 seeds creep.
+- **K2 (no direction):** creeps faster (4.8 vs 3.6 m/s) with shorter dwell, and commits further out. Success is lower.
+- **K4 (more collisions): not met.** Same as the full reward on every measure.
+
+**Reading.**
+- No single term is necessary for creeping: every arm creeps in at least 4 of 5 seeds, whereas removing all four terms collapses the policy.
+- The needless-stop penalty is the only term whose removal lets a seed freeze.
+- The too-fast penalty is the only one whose removal costs success in every seed: it holds creep speed down.
+- This motivates 3.26 (keep one term).
+
 ### 3.25 Inside the policy: attention and the need for information, MDP vs POMDP (pre-registered 2026-11-28, before running)
 
 **Question.** How does a policy trained under mutual occlusion represent the need for information, and how does that differ from a policy trained without occlusion?
@@ -2007,3 +2049,43 @@ The rushers concentrate more attention on o1, not less. Descriptively:
 - It is not in attention. The network cannot attend to a car it does not see, and the attention profiles of all creeping policies (POMDP- or MDP-trained) are alike: attention on o1 rises from 0 to 0.2–0.3 as the view opens, about 10–4 m before the zone.
 - It lives in the visibility input to the head. The policy trained under occlusion has learned to brake on "I cannot see the road" well before any car appears, and to release exactly as the view opens. The matched policy trained without the building does so 2.5–3 times more weakly.
 - The clamp shows this input is causal.
+
+### 3.26 Keep-one-term ablation under mutual occlusion (pre-registered 2026-11-29, before training)
+
+**Why.** In the 3.24 interim validation, removing any single term changes nothing:
+- 11 finished runs (K1–K3 seeds 0–2, K4 seeds 0–1) all reach 80–95 % validation success;
+- none freezes;
+- removing all four terms (OCM_base) collapses to 4/5 freezing seeds.
+
+This suggests the terms are redundant. 3.24 continues unchanged to 5 seeds and its test. This section asks the complementary question: is any one term enough on its own?
+
+**Arms.** Each is OCM_creep (same observation, scratch start, budget, settings) with only one creeping term kept:
+
+| arm | kept | removed |
+|---|---|---|
+| OCM_L1 | band bonus | too-fast, needless-stop, TTC |
+| OCM_L2 | too-fast penalty | band, needless-stop, TTC |
+| OCM_L3 | needless-stop penalty | band, too-fast, TTC |
+| OCM_L4 | TTC conflict term | band, too-fast, needless-stop |
+
+- **Seeds and procedure:** seeds 0–4; selection, 250-episode test and `creep_info.py --mutual` exactly as in 3.24.
+- **Launch:** `pomdp_v2_queue_326.sh`, which starts after 3.24 finishes.
+- **References:** OCM_creep (all four terms) and OCM_base (none), from 3.23.
+
+**Tests.**
+- **U1 (primary):** each L arm vs OCM_base on success. Exact McNemar, pooled over seeds 0–4 on the shared test episodes, Holm over the four arms, α = 0.05.
+  - A term is *sufficient to rescue* if its arm beats OCM_base.
+- **U2 (secondary):** each L arm vs OCM_creep on success, same test.
+  - A term is *fully sufficient* if U1 is significant and U2 is not, and the success difference to OCM_creep is under 10 points.
+- **U3 (secondary, no correction):**
+  - seed modes (freeze / rush / creep, as in 3.24) vs OCM_base, Fisher exact;
+  - collisions and timeouts, McNemar.
+- **Behaviour (descriptive):** as in 3.24 (creep-zone speed, dwell, commitment point, visible road at commitment).
+
+**Predictions** (written before training; reported whether right or wrong):
+- **L1 (band only):** rescues; mostly creeps. The band bonus alone pays for slow progress.
+- **L3 (needless-stop only):** rescues from freezing, but rush seeds and collisions rise.
+- **L2 (too-fast only):** does not rescue; freezes like OCM_base (≥ 3/5 seeds), since it only adds a penalty.
+- **L4 (TTC only):** no predicted direction.
+
+**Joint reading with 3.24.** If no single removal hurts (3.24) and at least two terms each rescue alone (3.26), the creeping reward is redundant by design. Any one of the progress-shaping terms prevents the freezing collapse.

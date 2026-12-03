@@ -280,3 +280,101 @@ re-validation (410020–410119) → best → 250 test episodes (201000–201049 
 
 **Compute.** 27 new runs, 13.5 M steps. The queue (`agv-artifacts/continuous/ablations/scratch_terms.sh`) runs
 3 trainings at a time at idle CPU priority, so 3.23 keeps the machine until it finishes.
+
+### 10.1 Results, C4 vs C5 (2026-11-28, seeds 0–4, confirmatory; K1–K4 withdrawn, see pomdp_v2 report 3.24)
+
+250 test episodes per policy: success / collision / timeout in %, creep-zone mean speed (m/s), pre-registered mode.
+
+| arm | seed 0 | seed 1 | seed 2 | seed 3 | seed 4 | mean |
+|---|---|---|---|---|---|---|
+| C4 (base reward) | 70.0 / 30.0 / 0, 8.3, rush | 0 / 0 / 100, 0.7, freeze | 88.4 / 11.6 / 0, 5.6, creep | 90.0 / 6.0 / 4.0, 5.6, creep | 76.4 / 23.6 / 0, 9.0, rush | **65.0 / 14.2 / 20.8**, 5.8 |
+| C5 (creeping reward) | 95.6 / 4.4 / 0, 4.9, creep | 76.4 / 23.6 / 0, 9.0, rush | 94.4 / 2.8 / 2.8, 4.0, creep | 83.2 / 16.8 / 0, 6.0, rush | 89.2 / 5.6 / 5.2, 4.9, creep | **87.8 / 10.6 / 1.6**, 5.8 |
+
+- **T1 (primary), success, only C4 : only C5:** 67 : 352, p 9e-48. C5 is better in 4 of 5 seeds; seed 3 favours C4 (33 : 16, p 0.02).
+- **Failure modes (primary):** non-creep policies C4 3/5 (2 rush, 1 freeze), C5 2/5 (2 rush); Fisher p 1.
+- **Collisions:** 162 : 117 (p 0.008), fewer for C5. **Timeouts:** 260 : 20 (p 2e-54), fewer for C5.
+- Stopped time per episode: C4 2.18 s, C5 0.27 s. Time to arrive (successes): C4 10.3 s, C5 12.0 s.
+- C4 s4 and C5 s1 give identical test episodes. They are distinct runs (seed, reward and checkpoint differ in meta.json); both learned full throttle to the 9 m/s cap, and the test is deterministic, so the trajectories coincide.
+
+**Reading (as pre-registered).**
+- **T1 favours C5.** From scratch, the creeping reward gives the better policy by 22.8 points of success, mostly by removing freezing (timeouts 20.8 → 1.6 %), and with fewer collisions.
+- **The failure-mode half of the headline is not supported.** The creeping reward does not reliably produce creeping from scratch: 2 of 5 C5 seeds rush (one at 6.0 m/s, just over the threshold), and 2 of 5 C4 seeds creep by the rule (5.6 m/s in the zone). "The creeping reward is what makes the task learnable from scratch" holds for success, not for the behaviour.
+
+## 11. Implicit negotiation: does creeping take the right of way without forcing it? (pre-registered 2026-11-28, before running)
+
+**Question.** The ego's approach has lower priority (1) than the crossing approaches o1/o3 (3), so by the rules it gives way. The regulation also has an occupancy rule: a vehicle already inside the intersection keeps the right of way, and the one outside yields. A creeping ego can therefore *negotiate*: it edges into the intersection, and a priority car that can still stop comfortably yields to it. A rushing ego can instead *force*: it cannot stop any more, and the priority car must brake for it (crossing brake or defensive yield). Does the creeping reward produce negotiation rather than forcing?
+
+**Instrumentation (behaviour unchanged).** The regulation's decisions are logged by wrapping three methods without changing what they return. For every regulation pass and every conflict involving the ego, the log records the NPC, the step, and why it yields:
+- `respect_occupancy` returns the NPC: **occupancy yield**. The ego is inside, the NPC is outside.
+- `respect_priorities`: **priority decision**. It records who yields; if the ego yields, it "gives way".
+- `brake_for_conflict(npc, ego)`: **forced brake**. The ego is too late to stop or already committed.
+
+NPC speeds are logged every step.
+
+**Definitions.**
+- *Priority NPC:* an NPC on the o1/o3 approach, or on their inner lanes, at its first conflict with the ego.
+- Per episode, among episodes with at least one priority NPC in conflict with the ego:
+  - **negotiated:** at least one priority NPC yields to the ego by occupancy, and no priority NPC is forced to brake for it;
+  - **forced:** at least one priority NPC is forced to brake for the ego;
+  - **gave way:** neither.
+- *NPC braking:* peak deceleration of that NPC over the 3 s after its first yield or brake for the ego (finite difference at 0.2 s).
+
+**Policies and seeds.**
+- MDP world (no building). The 10 selected policies of section 10.1: base reward (C4) s0–4 and creeping reward (C5) s0–4.
+- Fresh seeds 620000–620199, 200 episodes per policy.
+
+**Tests.**
+- **N1 (primary):** share of *negotiated* episodes, creeping reward vs base reward, pooled over seeds. Fisher exact, two-sided, α 0.05. Per-seed shares are shown, and a seed-level Mann–Whitney (5 vs 5) is reported as a robustness check.
+- **N2 (secondary):** share of *forced* episodes, same test.
+- **N3 (descriptive):**
+  - NPC peak braking in negotiated vs forced events;
+  - ego speed when the NPC starts to yield;
+  - the same analysis by seed mode (creep / rush / freeze), and excluding freezing seeds.
+
+**Predictions.** The creeping reward gives more negotiated and fewer forced episodes. NPCs brake more gently when negotiated than when forced.
+
+**Reading.**
+- **N1 positive:** the creeping reward produces implicit negotiation. The ego obtains the right of way from priority traffic by its motion, not by forcing.
+- **N1 null:** creeping does not change how the right of way is obtained in this simulator. Report it.
+
+**Caveat.** Negotiation here is the simulator's occupancy rule; how real drivers respond to a creeping car is not modelled.
+
+**Figure (selection rule fixed now).** Take the first seed from 620000 where:
+- the creeping policy (C5 s0) has a negotiated event with a priority NPC and succeeds;
+- on the same seed, the rushing base-reward policy (C4 s0) has a forced brake by, or a collision with, a priority NPC;
+- the NPC is the same in both runs, matched by position within 1.5 m at the first conflict (initial traffic is identical).
+
+Images, one per file:
+- frames of both runs at conflict onset, yield or brake onset, and the ego clearing;
+- speed against time of the ego and of that NPC in both runs.
+
+Script: `experiments/continuous_ablations/negotiation.py`.
+
+### 11.1 Results: implicit negotiation
+
+200 episodes per policy, seeds 620000–620199. Episodes with a priority-NPC conflict: creeping 840, base 835.
+
+| | creeping reward | base reward | Fisher p | seed-level MW p |
+|---|---|---|---|---|
+| N1 negotiated share (primary) | 28.7 % | 27.8 % | 0.7 | 0.92 |
+| N2 forced share | 58.2 % | 64.0 % | 0.016 | 0.42 |
+
+- **N1 is null.** The creeping reward does not raise the share of episodes where priority traffic gives way. Implicit negotiation is not supported in this simulator.
+- **N2:** the creeping reward gives fewer forced brakes in the pooled test, but not at seed level (p 0.42). This is weak.
+- **N3:**
+  - NPC peak braking is 6.0 m/s² (the cap) in both categories, so it does not separate them;
+  - ego speed at onset: 3.5 m/s negotiated vs 4.3 m/s forced.
+- **Excluding freezing seeds** (descriptive):
+  - negotiated: 28.7 vs 24.0 % (p 0.044);
+  - forced: 58.2 vs 67.3 % (p 0.0004);
+  - exploratory only: the base-reward freezing seed has the highest negotiated share (40.7 %).
+- **Outcome in negotiated episodes:**
+  - creeping: 92.9 % success, 7.1 % collision;
+  - base: 59.5 % success, 6.5 % collision, 34.1 % timeout.
+- **The pre-registered figure example (seed 620025) is degenerate.**
+  - The "negotiated" event fires after the conflict has cleared: the NPC is 49 m past its stop line and not braking; the ego is 19 m into the intersection at 9 m/s.
+  - It does not show negotiation and is not used.
+
+**Fix during analysis.** The logger kept a reference to `v.position`, which highway-env updates in place, so s past the stop line was always 0.
+- s is now rebuilt from the logged x, y (`load_steps`).
+- This affects only N3 positions and the figures; N1 and N2 do not use s.

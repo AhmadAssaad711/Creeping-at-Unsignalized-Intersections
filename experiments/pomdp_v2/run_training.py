@@ -104,6 +104,14 @@ for _k, _off in (("K1", dict(creep_band_bonus=0.0)), ("K2", dict(creep_fast_pena
     ARMS[f"OCM_{_k}"] = dict(ARMS["OCM_creep"], **_off)
     BUDGET[f"OCM_{_k}"] = dict(BUDGET["OCM_creep"])
     INIT_OF[f"OCM_{_k}"] = None
+# Section 3.26 (pre-registered 2026-11-29): keep-one-term ablation. OCM_creep with only one creeping term kept.
+_TERMS = dict(band=dict(creep_band_bonus=0.0), fast=dict(creep_fast_penalty=0.0), idle=dict(creep_idle_penalty=0.0),
+              ttc=dict(creep_conflict_bonus=0.0, creep_conflict_penalty=0.0))
+for _l, _keep in (("L1", "band"), ("L2", "fast"), ("L3", "idle"), ("L4", "ttc")):
+    _off = {k: v for t, d in _TERMS.items() if t != _keep for k, v in d.items()}
+    ARMS[f"OCM_{_l}"] = dict(ARMS["OCM_creep"], **_off)
+    BUDGET[f"OCM_{_l}"] = dict(BUDGET["OCM_creep"])
+    INIT_OF[f"OCM_{_l}"] = None
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],

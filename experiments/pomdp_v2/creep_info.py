@@ -34,7 +34,7 @@ def policies():
     study = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
     pol = {"C1": (str(PI.INIT), dict(T.run_cfg("D"), visibility_features=False))}
     for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base", "OCM_creep", "OCM_base",
-                "OCM_K1", "OCM_K2", "OCM_K3", "OCM_K4"):
+                "OCM_K1", "OCM_K2", "OCM_K3", "OCM_K4", "OCM_L1", "OCM_L2", "OCM_L3", "OCM_L4"):
         if arm not in T.ARMS:
             continue
         for s in (0, 1, 2, 3, 4):

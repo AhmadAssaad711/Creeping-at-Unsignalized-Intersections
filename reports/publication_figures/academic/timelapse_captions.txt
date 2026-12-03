@@ -1,0 +1,7 @@
+# timelapse seed 610018: non-creeping OCM_base_s3 collision, creeping OCM_creep_s0 success
+timelapse_noncreeping_a: t = 2.4 s, 13.8 m before the zone, v = 9.1 m/s, a = -0.1 m/s2, attention on the car 0.00 (hidden), response to the car +0.00 m/s2, stopping margin +6.9 m
+timelapse_noncreeping_b: t = 3.8 s, 1.2 m before the zone, v = 8.7 m/s, a = -1.0 m/s2, attention on the car 0.81, response to the car -1.69 m/s2, stopping margin -5.1 m
+timelapse_noncreeping_c: t = 5.4 s, -10.4 m before the zone, v = 7.2 m/s, a = +1.1 m/s2, attention on the car 0.00 (hidden), response to the car +0.11 m/s2, stopping margin -14.8 m
+timelapse_creeping_a: t = 3.6 s, 11.8 m before the zone, v = 3.9 m/s, a = -0.9 m/s2, attention on the car 0.00 (hidden), response to the car +0.00 m/s2, stopping margin +10.5 m
+timelapse_creeping_b: t = 4.6 s, 8.2 m before the zone, v = 3.6 m/s, a = -2.2 m/s2, attention on the car 0.94, response to the car -2.49 m/s2, stopping margin +7.1 m
+timelapse_creeping_c: t = 7.6 s, 0.3 m before the zone, v = 3.2 m/s, a = -0.2 m/s2, attention on the car 0.05, response to the car +0.26 m/s2, stopping margin -0.5 m

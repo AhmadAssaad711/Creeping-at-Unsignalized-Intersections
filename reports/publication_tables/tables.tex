@@ -1,0 +1,185 @@
+% Paper tables (status 2026-11-28). Requires \usepackage{booktabs,multirow,amssymb}.
+% Source of every number: reports/paper_results.md (and the sections it cites).
+% S / C / T = success / collision / timeout, % of test episodes.
+
+% ---------------------------------------------------------------- Table M1
+\begin{table}[t]
+\centering
+\caption{MDP, PPO from scratch: base reward vs creeping reward, 5 seeds, 250 test episodes each.
+Mode: freeze if T $\geq$ 50\,\%, else rush if creep-zone speed $>$ 6\,m/s, else creep.
+Success (only base : only creeping) 67\,:\,352, $p=9\times10^{-48}$; collisions 162\,:\,117, $p=0.008$;
+timeouts 260\,:\,20, $p=2\times10^{-54}$ (exact McNemar, pooled).}
+\label{tab:mdp_scratch}
+\begin{tabular}{llccl}
+\toprule
+reward & seed & S / C / T (\%) & creep-zone speed (m/s) & mode \\
+\midrule
+\multirow{6}{*}{base} & 0 & 70.0 / 30.0 / 0.0 & 8.3 & rush \\
+ & 1 & 0.0 / 0.0 / 100.0 & 0.7 & freeze \\
+ & 2 & 88.4 / 11.6 / 0.0 & 5.6 & creep \\
+ & 3 & 90.0 / 6.0 / 4.0 & 5.6 & creep \\
+ & 4 & 76.4 / 23.6 / 0.0 & 9.0 & rush \\
+ & mean & \textbf{65.0 / 14.2 / 20.8} & 5.8 & 2 rush, 1 freeze, 2 creep \\
+\midrule
+\multirow{6}{*}{creeping} & 0 & 95.6 / 4.4 / 0.0 & 4.9 & creep \\
+ & 1 & 76.4 / 23.6 / 0.0 & 9.0 & rush \\
+ & 2 & 94.4 / 2.8 / 2.8 & 4.0 & creep \\
+ & 3 & 83.2 / 16.8 / 0.0 & 6.0 & rush \\
+ & 4 & 89.2 / 5.6 / 5.2 & 4.9 & creep \\
+ & mean & \textbf{87.8 / 10.6 / 1.6} & 5.8 & 3 creep, 2 rush \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table M2 (appendix)
+\begin{table}[t]
+\centering
+\caption{MDP, PPO started from behaviour cloning (supporting). Arm means over seeds, 250 test episodes each.}
+\label{tab:mdp_bc}
+\begin{tabular}{lllccc}
+\toprule
+arm & start & reward & seeds & S / C / T (\%) & creep-zone speed (m/s) \\
+\midrule
+C1 & creeping BC & creeping & 2 & 89.2 / 4.4 / 6.4 & 3.73 \\
+P  & creeping BC & base & 3 & 88.8 / 3.5 / 7.7 & 4.80 \\
+C3 & stop-or-go BC & creeping & 2 & 85.6 / 9.2 / 5.2 & -- \\
+C2 & stop-or-go BC & base & 2 & 88.6 / 11.2 / 0.2 & 7.13 \\
+C6 & creeping BC & creeping, no TTC term & 2 & 84.2 / 11.2 / 4.6 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table P0
+\begin{table}[t]
+\centering
+\caption{The fully observed (MDP) and partially observed (POMDP) formulations.}
+\label{tab:formulations}
+\begin{tabular}{p{0.26\linewidth}p{0.3\linewidth}p{0.36\linewidth}}
+\toprule
+ & MDP & POMDP \\
+\midrule
+vehicles observed & all within 60\,m & in line of sight past the building, within 60\,m \\
+conflict feature & from the planned route & from the possible routes \\
+others' acceleration & controller value & finite difference of observed speed \\
+TTCs & all vehicles & detected vehicles \\
+extra inputs & -- & visible length of the occluded approach / 60, visible fraction \\
+NPC awareness of the ego & through the building & after line of sight + 1.5\,s reaction (mutual occlusion) \\
+memory / belief & none & none \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table P1
+\begin{table}[t]
+\centering
+\caption{Fully observed policies deployed under mutual occlusion; 300 paired episodes with vs without the building.
+Occlusion cost in success (without $-$ with), non-creeping minus creeping: $+4.8$ points [0.9, 8.7], $p=0.014$.}
+\label{tab:zero_shot}
+\begin{tabular}{llcccc}
+\toprule
+policy & group & S with / without & C with / without & creep-zone speed (m/s) & visible at commit (m) \\
+\midrule
+C1 s1 & creeping & 84.3 / 87.3 & 5.7 / 1.3 & 3.1 & 47.3 \\
+C5 s0 & creeping & 83.7 / 94.0 & 14.0 / 4.7 & 4.1 & 44.6 \\
+C2 s0 & non-creeping & 76.7 / 90.7 & 20.0 / 8.7 & 7.4 & 27.3 \\
+C2 s1 & non-creeping & 71.7 / 86.3 & 27.3 / 13.3 & 8.2 & 20.2 \\
+C4 s0 & non-creeping & 62.7 / 68.3 & 37.3 / 31.7 & 8.6 & 18.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table P2
+\begin{table}[t]
+\centering
+\caption{Creeping reward $\times$ occlusion, PPO from scratch, 5 seeds, 250 test episodes each, tested in the
+training world. Creeping vs base under occlusion: 971\,:\,25 ($p=10^{-250}$); interaction $+29.8$ points [26.1, 33.6].}
+\label{tab:pomdp_main}
+\begin{tabular}{llccc}
+\toprule
+reward & trained with & S / C / T (\%) & seed modes & creep-zone speed (m/s) \\
+\midrule
+creeping & building & \textbf{88.8 / 4.6 / 6.6} & 5 creep & 4.1 \\
+base & building & 13.1 / 7.2 / 79.7 & 4 freeze, 1 rush & 1.9 \\
+creeping & no building & 91.4 / 4.8 / 3.8 & 5 creep & 4.7 \\
+base & no building & 45.6 / 14.4 / 40.0 & 3 rush, 2 freeze & 3.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table P3
+\begin{table}[t]
+\centering
+\caption{Behaviour with and without the building, 300 episodes per condition, mean over 5 seeds.}
+\label{tab:pomdp_behaviour}
+\begin{tabular}{llccccc}
+\toprule
+policy & evaluated & S / C / T (\%) & zone speed (m/s) & dwell (s) & commit (m before) & visible at commit (m) \\
+\midrule
+\multirow{2}{*}{creeping, trained with building} & building & 89.5 / 5.9 / 4.7 & 3.57 & 3.41 & 0.87 & 47.9 \\
+ & no building & 90.6 / 7.6 / 1.8 & 4.60 & 2.59 & 1.53 & 47.8 \\
+\multirow{2}{*}{creeping, trained without} & building & 84.4 / 10.6 / 5.0 & 4.52 & 2.89 & 1.55 & 44.6 \\
+ & no building & 92.3 / 4.2 / 3.5 & 4.09 & 3.06 & 1.30 & 47.9 \\
+\multirow{2}{*}{base, trained without} & building & 38.3 / 21.9 / 39.8 & 5.47 & 1.20 & 3.76 & 27.5 \\
+ & no building & 47.5 / 12.7 / 39.9 & 5.49 & 1.25 & 3.77 & 47.4 \\
+\multirow{2}{*}{base, trained with building} & building & 13.3 / 7.3 / 79.5 & 2.01 & 2.09 & 1.47 & 42.2 \\
+ & no building & 16.3 / 4.5 / 79.3 & 2.07 & 2.37 & 1.70 & 47.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table P4 (3.24, pending)
+\begin{table}[t]
+\centering
+\caption{Creeping-term ablation under mutual occlusion, 5 seeds per arm. \checkmark\ = term present. (K1--K4 pending.)}
+\label{tab:pomdp_terms}
+\begin{tabular}{lccccccc}
+\toprule
+arm & band & too fast & needless stop & TTC conflict & S / C / T (\%) & seed modes & zone speed (m/s) \\
+\midrule
+full creeping reward & \checkmark & \checkmark & \checkmark & \checkmark & 88.8 / 4.6 / 6.6 & 5 creep & 4.1 \\
+$-$ band bonus & -- & \checkmark & \checkmark & \checkmark & & & \\
+$-$ too-fast penalty & \checkmark & -- & \checkmark & \checkmark & & & \\
+$-$ needless-stop penalty & \checkmark & \checkmark & -- & \checkmark & & & \\
+$-$ TTC conflict term & \checkmark & \checkmark & \checkmark & -- & & & \\
+no creeping terms & -- & -- & -- & -- & 13.1 / 7.2 / 79.7 & 4 freeze, 1 rush & 1.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table P5
+\begin{table}[t]
+\centering
+\caption{Where the need for information lives (mutual occlusion, 50 episodes per policy, 5 seeds per arm).
+Visibility-driven braking: action minus action with the visibility inputs set to building-free values at the same pose.}
+\label{tab:inside}
+\begin{tabular}{lccc}
+\toprule
+measure & trained with building & trained without & test \\
+\midrule
+visibility-driven braking, last 10\,m (m/s$^2$) & $-0.67$ & $-0.28$ & Mann--Whitney $p=0.008$ \\
+peak visibility-driven braking (m/s$^2$) & $-1.68$ at 17\,m & $-0.66$ at 9\,m & -- \\
+value lost to not seeing & $-4.4$ & $-1.3$ & -- \\
+commit speed, visibility clamped (m/s) & 3.2--3.9 $\to$ 4.7--6.5 & $+0.5$ to $+1.3$ & sign test $p=0.031$ \\
+collisions, visibility clamped & 6--16\,\% $\to$ 16--30\,\% & -- & descriptive \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------- Table P6
+\begin{table}[t]
+\centering
+\caption{Attention share on the occluded approach at commitment, episodes with a car from it visible.}
+\label{tab:attention}
+\begin{tabular}{lccc}
+\toprule
+policy & attention share & 95\,\% CI & episodes \\
+\midrule
+creeping, trained with building & 0.27 & [0.23, 0.31] & 173 \\
+creeping, trained without & 0.35 & [0.30, 0.39] & 158 \\
+MDP creeper C5 & 0.30 & [0.20, 0.40] & 33 \\
+MDP creeper C1 & 0.31 & [0.22, 0.40] & 39 \\
+rusher, base reward, no building & 0.74 & [0.68, 0.80] & 11 \\
+rusher, base reward, building & 0.75 & [0.59, 0.88] & 13 \\
+\bottomrule
+\end{tabular}
+\end{table}

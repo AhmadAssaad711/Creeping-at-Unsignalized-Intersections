@@ -58,10 +58,21 @@ def episode(name, seed, render):
         vis = P.Visibility(ego, P.sensor_range(cfg), rects); ep = np.asarray(ego.position, float)
         seen = sorted([v for v in u.road.vehicles if v is not ego and vis.visible(v.position, exclude=id(v))],
                       key=lambda v: float(np.linalg.norm(np.asarray(v.position) - ep)))[: NTOK - 1]
-        s_rel = P.ego_route_s(env, robust=True) - cz.s_entry
+        # reaction to each visible car: a(observation) - a(same observation with that car's token removed);
+        # token row i + 1 is seen[i] (the mapping checked in 3.25, map_ok 1.000)
+        da_car = {}
+        if seen:
+            Xs = []
+            for i in range(len(seen)):
+                y = o.copy(); y[(i + 1) * TOK: (i + 2) * TOK] = 0.0
+                Xs.append(y)
+            with torch.no_grad():
+                mc = pol.get_distribution(torch.as_tensor(np.stack(Xs))).distribution.mean[:, 0].numpy()
+            da_car = {id(v): float(to_acc(mu[0]) - to_acc(mc[i])) for i, v in enumerate(seen)}
+        s_rel =P.ego_route_s(env, robust=True) - cz.s_entry
         st = dict(t=t, s=s_rel, v=float(ego.speed), vis_m=float(o[NTOK * TOK + AUX] * 60), a=float(to_acc(mu[0])),
                   da_vis=float(to_acc(mu[1]) - to_acc(mu[0])),
-                  att={id(v): float(w[i]) for i, v in enumerate(seen)},
+                  att={id(v): float(w[i]) for i, v in enumerate(seen)}, da_car=da_car,
                   lane={id(v): str(v.lane_index[0]) for v in u.road.vehicles if v is not ego},
                   # o1 approach cars upstream of the conflict zone: id -> (metres to the CZ, speed, visible to the ego)
                   o1={id(v): (d, float(v.speed), id(v) in {id(x) for x in seen}) for v in u.road.vehicles if v is not ego
@@ -90,7 +101,13 @@ def capture(u, st, P, ego, rects):
     f = u.render()
     pix = lambda p: tuple(int(round(c)) for c in u.viewer.sim_surface.pos2pix(float(p[0]), float(p[1])))
     st["frame"] = np.asarray(f).copy()
+    sf = u.viewer.sim_surface
+    st["ego_xy"] = (float(ego.position[0]), float(ego.position[1])); st["ego_heading"] = float(ego.heading)
     st["geo"] = dict(sensor=pix(P.sensor_point(ego)), ego=pix(ego.position), centre=pix((0.0, 0.0)),
+                     # affine world -> pixel map of this frame (the camera follows the ego): pixel = c0 + x * ex + y * ey
+                     affine=(np.array(sf.pos2pix(0.0, 0.0), float),
+                             np.subtract(sf.pos2pix(100.0, 0.0), sf.pos2pix(0.0, 0.0)) / 100.0,
+                             np.subtract(sf.pos2pix(0.0, 100.0), sf.pos2pix(0.0, 0.0)) / 100.0),
                      cars=[(id(v), [pix(p) for p in P.footprint(v.position, v.heading, v.LENGTH, v.WIDTH)], pix(v.position))
                            for v in u.road.vehicles if v is not ego],
                      rects=[[pix((x0, y0)), pix((x1, y0)), pix((x1, y1)), pix((x0, y1))] for x0, x1, y0, y1 in (rects or [])])
