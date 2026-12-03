@@ -33,10 +33,10 @@ intersection centre):
 
 | Term | Definition |
 |---|---|
-| Band bonus | +0.05 when 0.8 ≤ v ≤ 4.8 m/s |
-| Too-fast penalty | −0.10 × (v − 4.8) when v > 4.8 m/s |
+| Creep-band bonus | +0.05 when 0.8 ≤ v ≤ 4.8 m/s |
+| Overspeed penalty | −0.10 × (v − 4.8) when v > 4.8 m/s |
 | Needless-stop penalty | −0.10 × (0.8 − v) when v < 0.8 m/s and no vehicle is in conflict |
-| Conflict term | when path time-to-conflict < 3.5 s: +0.05 if v ≤ 4.8 m/s, else −0.10 |
+| TTC conflict term | when path time-to-conflict < 3.5 s: +0.05 if v ≤ 4.8 m/s, else −0.10 |
 
 ## Settings
 

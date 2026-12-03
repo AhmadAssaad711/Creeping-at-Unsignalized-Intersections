@@ -1,5 +1,5 @@
-title: creeping
-description: Learning to creep at occluded unsignalised intersections with reinforcement learning.
+title: Learning to Creep at Unsignalized Intersections
+description: Learning to creep at unsignalized intersections under occlusion via reward shaping. Ahmad Assaad, Khaled Ammoura, Naseem Daher, American University of Beirut.
 baseurl: "/Creeping-at-Unsignalized-Intersections"
 url: "https://ahmadassaad711.github.io"
 theme: minima
