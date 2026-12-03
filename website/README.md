@@ -1,9 +1,9 @@
 # Project page
 
-A static single page: `index.html` plus `media/` (MP4 clips, posters, `manifest.json`) and `figures/` (PNG graphs copied from `reports/publication_figures/academic/`). No build step and no external libraries.
+Published at https://ahmadassaad711.github.io/creeping/ from the separate `creeping` repository (`gh-pages` branch), in the same Jekyll/minima format as the safeRL page.
 
-- **Preview:** open `index.html` in a browser, or run `python -m http.server` in this folder.
-- **Videos:** `cd scripts && python make_videos.py`. The selection rules are fixed at the top of that file. Seeds and outcomes go to `media/manifest.json`.
-- **Publish on GitHub Pages:** GitHub Pages serves a repository root or `/docs`, so either
-  1. copy this folder's contents to the root of a separate repository and enable Pages there (as for the safeRL page); or
-  2. add a Pages workflow that uploads `research/creeping/website` as the artifact.
+- `index.md`, `documentation.md`, `_config.yml`, `assets/main.scss`: the Jekyll site. Copy them with `media/` and `figures/` to the `creeping` repository to update the published page.
+- `media/`: MP4 clips and posters. `media/manifest.json` lists each clip's policy, seed and outcome.
+- `figures/`: PNG graphs copied from `reports/publication_figures/academic/`.
+- `scripts/make_videos.py`: selects (by the fixed rules at its top) and renders every clip.
+- `index.html`: earlier single-file version of the page, viewable without Jekyll.
