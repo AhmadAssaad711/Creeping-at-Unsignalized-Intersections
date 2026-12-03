@@ -1,6 +1,6 @@
 title: creeping
 description: Learning to creep at occluded unsignalised intersections with reinforcement learning.
-baseurl: "/creeping"
+baseurl: "/Creeping-at-Unsignalized-Intersections"
 url: "https://ahmadassaad711.github.io"
 theme: minima
 plugins:
