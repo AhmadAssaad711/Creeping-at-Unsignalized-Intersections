@@ -7,6 +7,11 @@
    650014,
    650015,
    650030
+  ],
+  "H": [
+   650031,
+   650046,
+   650067
   ]
  },
  "mdp_creeping": {
@@ -112,5 +117,246 @@
   "outcome": "success",
   "partner_origin": null,
   "seconds": 15.5
+ },
+ "_rules_more": "Additional website clips, selected by rules fixed here before rendering (same seeds as make_videos.py).\n\n  E  Every training seed. Seed A (MDP) for C5_s0..s4 and C4_s0..s4; seed B (POMDP, building) for OCM_creep_s0..s4\n     and OCM_base_s0..s4. Shows each reward's spread of behaviours across training seeds on identical traffic.\n  K  One creeping term removed (section 3.24): OCM_K1..K4 seed 0 on seed B with the building.\n  H  More hidden-car scenes: the 4th-6th seeds (continuing the search of make_videos.py rule C) on which OCM_base_s3\n     collides with a vehicle from the occluded road; OCM_creep_s0 on the same seeds.\n\n  python make_more_videos.py      # adds clips to ../media and entries to ../media/manifest.json\n",
+ "seeds_mdp_creep_s0": {
+  "policy": "C5_s0",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.5
+ },
+ "seeds_mdp_base_s0": {
+  "policy": "C4_s0",
+  "seed": 650000,
+  "building": false,
+  "outcome": "collision",
+  "partner_origin": "o3",
+  "seconds": 7.1
+ },
+ "seeds_pomdp_creep_s0": {
+  "policy": "OCM_creep_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 15.9
+ },
+ "seeds_pomdp_base_s0": {
+  "policy": "OCM_base_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "seeds_mdp_creep_s1": {
+  "policy": "C5_s1",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 10.5
+ },
+ "seeds_mdp_base_s1": {
+  "policy": "C4_s1",
+  "seed": 650000,
+  "building": false,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "seeds_pomdp_creep_s1": {
+  "policy": "OCM_creep_s1",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 19.5
+ },
+ "seeds_pomdp_base_s1": {
+  "policy": "OCM_base_s1",
+  "seed": 650000,
+  "building": true,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "seeds_mdp_creep_s2": {
+  "policy": "C5_s2",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.7
+ },
+ "seeds_mdp_base_s2": {
+  "policy": "C4_s2",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.1
+ },
+ "seeds_pomdp_creep_s2": {
+  "policy": "OCM_creep_s2",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.5
+ },
+ "seeds_pomdp_base_s2": {
+  "policy": "OCM_base_s2",
+  "seed": 650000,
+  "building": true,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "seeds_mdp_creep_s3": {
+  "policy": "C5_s3",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.9
+ },
+ "seeds_mdp_base_s3": {
+  "policy": "C4_s3",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.1
+ },
+ "seeds_pomdp_creep_s3": {
+  "policy": "OCM_creep_s3",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.5
+ },
+ "seeds_pomdp_base_s3": {
+  "policy": "OCM_base_s3",
+  "seed": 650000,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o3",
+  "seconds": 7.1
+ },
+ "seeds_mdp_creep_s4": {
+  "policy": "C5_s4",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 13.5
+ },
+ "seeds_mdp_base_s4": {
+  "policy": "C4_s4",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 10.5
+ },
+ "seeds_pomdp_creep_s4": {
+  "policy": "OCM_creep_s4",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 15.3
+ },
+ "seeds_pomdp_base_s4": {
+  "policy": "OCM_base_s4",
+  "seed": 650000,
+  "building": true,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "ablation_K1": {
+  "policy": "OCM_K1_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 15.1
+ },
+ "ablation_K2": {
+  "policy": "OCM_K2_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 13.1
+ },
+ "ablation_K3": {
+  "policy": "OCM_K3_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 17.3
+ },
+ "ablation_K4": {
+  "policy": "OCM_K4_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.9
+ },
+ "hidden4_rush": {
+  "policy": "OCM_base_s3",
+  "seed": 650031,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o1",
+  "seconds": 10.1
+ },
+ "hidden4_creeping": {
+  "policy": "OCM_creep_s0",
+  "seed": 650031,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 16.9
+ },
+ "hidden5_rush": {
+  "policy": "OCM_base_s3",
+  "seed": 650046,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o1",
+  "seconds": 9.9
+ },
+ "hidden5_creeping": {
+  "policy": "OCM_creep_s0",
+  "seed": 650046,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 13.3
+ },
+ "hidden6_rush": {
+  "policy": "OCM_base_s3",
+  "seed": 650067,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o1",
+  "seconds": 6.5
+ },
+ "hidden6_creeping": {
+  "policy": "OCM_creep_s0",
+  "seed": 650067,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 13.9
  }
 }

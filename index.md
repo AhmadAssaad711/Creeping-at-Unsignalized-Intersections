@@ -22,6 +22,17 @@ The study compares two rewards in two settings:
 - **MDP:** all nearby vehicles are observed.
 - **POMDP:** a building on the corner hides the road from the left. The policy observes only visible vehicles plus two visibility features. Occlusion is mutual: hidden drivers react to the ego 1.5 s after it becomes visible to them.
 
+<div class="figure-grid">
+  <figure>
+    <a href="figures/scenario_layout.png"><img src="figures/scenario_layout.png" alt="The intersection with the building, the roads, the creep zone and the ego's route" loading="lazy" /></a>
+    <figcaption>The POMDP intersection. The creeping terms apply inside the creep zone.</figcaption>
+  </figure>
+  <figure>
+    <a href="figures/reward_terms.png"><img src="figures/reward_terms.png" alt="Creeping reward per step against speed" loading="lazy" /></a>
+    <figcaption>Creeping reward per step against speed, with and without a vehicle in conflict.</figcaption>
+  </figure>
+</div>
+
 ## Policies compared
 
 | Label | Reward | MDP policy | POMDP policy |
@@ -53,6 +64,48 @@ at arrival, collision or the time limit.
   <video src="media/pomdp_base_freeze.mp4" poster="media/pomdp_base_freeze.jpg" autoplay muted loop playsinline></video>
 </div>
 
+## Every training seed
+
+All five training seeds of each reward in the same traffic.
+
+<div class="clip-grid">
+  <div></div><div class="head">MDP, creeping reward</div><div class="head">MDP, base reward</div>
+  <div class="arm">s0</div>
+  <video src="media/seeds_mdp_creep_s0.mp4" poster="media/seeds_mdp_creep_s0.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_mdp_base_s0.mp4" poster="media/seeds_mdp_base_s0.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s1</div>
+  <video src="media/seeds_mdp_creep_s1.mp4" poster="media/seeds_mdp_creep_s1.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_mdp_base_s1.mp4" poster="media/seeds_mdp_base_s1.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s2</div>
+  <video src="media/seeds_mdp_creep_s2.mp4" poster="media/seeds_mdp_creep_s2.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_mdp_base_s2.mp4" poster="media/seeds_mdp_base_s2.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s3</div>
+  <video src="media/seeds_mdp_creep_s3.mp4" poster="media/seeds_mdp_creep_s3.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_mdp_base_s3.mp4" poster="media/seeds_mdp_base_s3.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s4</div>
+  <video src="media/seeds_mdp_creep_s4.mp4" poster="media/seeds_mdp_creep_s4.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_mdp_base_s4.mp4" poster="media/seeds_mdp_base_s4.jpg" autoplay muted loop playsinline></video>
+</div>
+
+<div class="clip-grid">
+  <div></div><div class="head">POMDP, creeping reward</div><div class="head">POMDP, no creeping terms</div>
+  <div class="arm">s0</div>
+  <video src="media/seeds_pomdp_creep_s0.mp4" poster="media/seeds_pomdp_creep_s0.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_pomdp_base_s0.mp4" poster="media/seeds_pomdp_base_s0.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s1</div>
+  <video src="media/seeds_pomdp_creep_s1.mp4" poster="media/seeds_pomdp_creep_s1.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_pomdp_base_s1.mp4" poster="media/seeds_pomdp_base_s1.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s2</div>
+  <video src="media/seeds_pomdp_creep_s2.mp4" poster="media/seeds_pomdp_creep_s2.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_pomdp_base_s2.mp4" poster="media/seeds_pomdp_base_s2.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s3</div>
+  <video src="media/seeds_pomdp_creep_s3.mp4" poster="media/seeds_pomdp_creep_s3.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_pomdp_base_s3.mp4" poster="media/seeds_pomdp_base_s3.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">s4</div>
+  <video src="media/seeds_pomdp_creep_s4.mp4" poster="media/seeds_pomdp_creep_s4.jpg" autoplay muted loop playsinline></video>
+  <video src="media/seeds_pomdp_base_s4.mp4" poster="media/seeds_pomdp_base_s4.jpg" autoplay muted loop playsinline></video>
+</div>
+
 ## Scenarios
 
 ### Hidden car
@@ -71,6 +124,15 @@ same traffic is run with C.
   <div class="arm">3</div>
   <video src="media/hidden3_rush.mp4" poster="media/hidden3_rush.jpg" autoplay muted loop playsinline></video>
   <video src="media/hidden3_creeping.mp4" poster="media/hidden3_creeping.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">4</div>
+  <video src="media/hidden4_rush.mp4" poster="media/hidden4_rush.jpg" autoplay muted loop playsinline></video>
+  <video src="media/hidden4_creeping.mp4" poster="media/hidden4_creeping.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">5</div>
+  <video src="media/hidden5_rush.mp4" poster="media/hidden5_rush.jpg" autoplay muted loop playsinline></video>
+  <video src="media/hidden5_creeping.mp4" poster="media/hidden5_creeping.jpg" autoplay muted loop playsinline></video>
+  <div class="arm">6</div>
+  <video src="media/hidden6_rush.mp4" poster="media/hidden6_rush.jpg" autoplay muted loop playsinline></video>
+  <video src="media/hidden6_creeping.mp4" poster="media/hidden6_creeping.jpg" autoplay muted loop playsinline></video>
 </div>
 
 In scene 1, C enters the intersection and is then held up by traffic until the
@@ -85,6 +147,22 @@ C in the same traffic with and without the building.
   <div class="arm">C</div>
   <video src="media/pomdp_creeping.mp4" poster="media/pomdp_creeping.jpg" autoplay muted loop playsinline></video>
   <video src="media/adapt_no_building.mp4" poster="media/adapt_no_building.jpg" autoplay muted loop playsinline></video>
+</div>
+
+### One creeping term removed
+
+POMDP policies trained with one of the four creeping terms removed (seed 0), in
+the same traffic as above.
+
+<div class="clip-grid">
+  <div></div><div class="head">Band bonus removed</div><div class="head">Too-fast penalty removed</div>
+  <div class="arm">K1, K2</div>
+  <video src="media/ablation_K1.mp4" poster="media/ablation_K1.jpg" autoplay muted loop playsinline></video>
+  <video src="media/ablation_K2.mp4" poster="media/ablation_K2.jpg" autoplay muted loop playsinline></video>
+  <div></div><div class="head">Needless-stop penalty removed</div><div class="head">Conflict term removed</div>
+  <div class="arm">K3, K4</div>
+  <video src="media/ablation_K3.mp4" poster="media/ablation_K3.jpg" autoplay muted loop playsinline></video>
+  <video src="media/ablation_K4.mp4" poster="media/ablation_K4.jpg" autoplay muted loop playsinline></video>
 </div>
 
 ## Speed profiles
@@ -119,6 +197,14 @@ minus the actual commanded acceleration.
     <a href="figures/chain_2_braking_hidden.png"><img src="figures/chain_2_braking_hidden.png" alt="Braking due to occlusion against position" loading="lazy" /></a>
     <figcaption>Braking due to occlusion.</figcaption>
   </figure>
+  <figure>
+    <a href="figures/chain_3_speed.png"><img src="figures/chain_3_speed.png" alt="Speed against position with the stopping limit" loading="lazy" /></a>
+    <figcaption>Speed against position. Above the dashed limit v = √(12 d) the ego cannot stop before the conflict zone.</figcaption>
+  </figure>
+  <figure>
+    <a href="figures/chain_4_attention.png"><img src="figures/chain_4_attention.png" alt="Attention on the car against position" loading="lazy" /></a>
+    <figcaption>Attention weight on the hidden car against position.</figcaption>
+  </figure>
 </div>
 
 ## Attention
@@ -145,6 +231,25 @@ braking distance v²/12; below zero the ego cannot stop before the zone.
   <figure><a href="figures/react_2_response.png"><img src="figures/react_2_response.png" alt="Response to the car against time" loading="lazy" /></a><figcaption>Response to the car.</figcaption></figure>
   <figure><a href="figures/react_3_speed.png"><img src="figures/react_3_speed.png" alt="Speed against time" loading="lazy" /></a><figcaption>Speed.</figcaption></figure>
   <figure><a href="figures/react_4_stopping_margin.png"><img src="figures/react_4_stopping_margin.png" alt="Stopping margin against time" loading="lazy" /></a><figcaption>Stopping margin.</figcaption></figure>
+</div>
+
+A second episode (traffic seed 610075) with a car revealed by the building, B1 then C.
+
+<div class="figure-grid three">
+  <figure><img src="figures/attn_critical_noncreeping_a_approach.png" alt="B1 approaching" loading="lazy" /><figcaption>B1 approaching at 9.1 m/s.</figcaption></figure>
+  <figure><img src="figures/attn_critical_noncreeping_b_revealed_too_late.png" alt="B1, car revealed" loading="lazy" /><figcaption>B1, car revealed; it can no longer stop.</figcaption></figure>
+  <figure><img src="figures/attn_critical_noncreeping_c_impact.png" alt="B1, impact" loading="lazy" /><figcaption>B1, impact.</figcaption></figure>
+  <figure><img src="figures/attn_critical_creeping_a_revealed.png" alt="C, car revealed" loading="lazy" /><figcaption>C, car revealed; it can still stop.</figcaption></figure>
+  <figure><img src="figures/attn_critical_creeping_b_holding.png" alt="C holding" loading="lazy" /><figcaption>C slows and keeps its attention on the car.</figcaption></figure>
+  <figure><img src="figures/attn_critical_creeping_c_commits.png" alt="C commits" loading="lazy" /><figcaption>C commits at 1.4 m/s.</figcaption></figure>
+</div>
+
+One C episode (traffic seed 610002): attention moves to cars on the occluded road as they come into view.
+
+<div class="figure-grid three">
+  <figure><img src="figures/attn_sequence_a_before.png" alt="Before commitment" loading="lazy" /><figcaption>Before commitment, road still hidden.</figcaption></figure>
+  <figure><img src="figures/attn_sequence_b_commit.png" alt="Commitment" loading="lazy" /><figcaption>Commitment, road in view.</figcaption></figure>
+  <figure><img src="figures/attn_sequence_c_after.png" alt="After commitment" loading="lazy" /><figcaption>After commitment.</figcaption></figure>
 </div>
 
 ## Documentation

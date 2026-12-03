@@ -53,10 +53,12 @@ Clips are selected by fixed rules on traffic seeds from 650000, which are not
 used in training, selection or testing.
 
 - **At the intersection:** the first seed on which C succeeds with its minimum speed in the last 12 m before the conflict zone inside the creep band, in each setting. B1 and B2 run on the same seed.
-- **Hidden car:** the first three seeds on which B1 collides with a vehicle from the occluded road. C runs on the same seeds.
+- **Every training seed:** all five seeds of each reward on the same seed as "At the intersection".
+- **Hidden car:** the first six seeds on which B1 collides with a vehicle from the occluded road. C runs on the same seeds.
 - **Building on and off:** the POMDP seed above, run without the building.
+- **One creeping term removed:** seed 0 of each term ablation (K1–K4) on the POMDP seed above.
 
-The attention frames and graphs come from POMDP traffic seed 610018.
+The attention frames and graphs come from POMDP traffic seeds 610018, 610075 and 610002.
 
 ## Reproducing
 
