@@ -1,0 +1,2 @@
+react creeping: in view at t = 4.6 s, s = -8.2 m, v = 3.6 m/s, margin 7.1 m; peak attention in 2 s 0.94; strongest response to the car in 2 s -2.49 m/s2; min speed in 2 s 2.2; commits at t - t_view = 3.0 s; outcome success
+react non-creeping: in view at t = 3.4 s, s = -4.8 m, v = 9.0 m/s, margin -2.0 m; peak attention in 2 s 0.97; strongest response to the car in 2 s -2.21 m/s2; min speed in 2 s 7.2; commits at t - t_view = -0.2 s; outcome collision

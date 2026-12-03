@@ -218,8 +218,14 @@ def ego_route_samples(env, step: float = 0.25):
     return np.asarray(out_s), np.asarray(out_p), np.asarray(out_h)
 
 
-def ego_route_s(env) -> float:
-    """Ego distance along its route from the start of its first lane."""
+def ego_route_s(env, robust: bool = False) -> float:
+    """Ego distance along its route from the start of its first lane.
+
+    Known flaw (found 2026-11-26): when the simulator's closest-lane match puts the ego on a lane that is not on its
+    route (it happens at low speed near the stop line), the plain version returns the full route length (about
+    116 m) for that step. The observation keeps the plain version, so trained policies see the environment they
+    were trained in. Measurement code passes ``robust=True``: the ego is then projected onto the nearest lane of
+    its own route instead."""
     u = env.unwrapped
     ego = u.vehicle
     net = u.road.network
@@ -228,7 +234,17 @@ def ego_route_s(env) -> float:
         if key[:2] == ego.lane_index[:2]:
             return base + float(ego.lane.local_coordinates(ego.position)[0])
         base += net.get_lane(key).length
-    return base
+    if not robust:
+        return base
+    best, base = None, 0.0
+    for key in EGO_ROUTE:
+        lane = net.get_lane(key)
+        s, r = lane.local_coordinates(ego.position)
+        d = abs(r) + max(s - lane.length, 0.0) + max(-s, 0.0)
+        if best is None or d < best[0]:
+            best = (d, base + float(s))
+        base += lane.length
+    return best[1]
 
 
 def compute_conflict_zone(env) -> ConflictZone:

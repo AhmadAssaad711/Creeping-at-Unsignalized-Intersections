@@ -26,17 +26,18 @@ OUT = Path.home() / "agv-artifacts" / "pomdp_v2" / "creep_info"
 SEED0 = 580000
 DWELL_FROM_M = 12.0
 REVEAL_M = 40.0
-CONDS = {"occ": dict(), "noocc": dict(occlusion=False)}
+CONDS = {"occ": dict(occlusion=True), "noocc": dict(occlusion=False)}   # explicit: also for arms trained without occlusion
 
 
 def policies():
     """name -> (checkpoint, cfg). C1: frozen MDP policy (203 inputs); F300_s*: selected step-5 checkpoints."""
     study = Path.home() / "agv-artifacts" / "pomdp_v2" / "study_D"
     pol = {"C1": (str(PI.INIT), dict(T.run_cfg("D"), visibility_features=False))}
-    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base"):
+    for arm in ("F300", "FBC_creep", "FBC_base", "FS_creep", "FS_base", "OC_creep", "OC_base", "NO_creep", "NO_base", "OCM_creep", "OCM_base",
+                "OCM_K1", "OCM_K2", "OCM_K3", "OCM_K4", "OCM_L1", "OCM_L2", "OCM_L3", "OCM_L4"):
         if arm not in T.ARMS:
             continue
-        for s in (0, 1, 2):
+        for s in (0, 1, 2, 3, 4):
             sel = T.run_dir(study, arm, s) / "selection" / "selected.json"
             if sel.exists():
                 pol[f"{arm}_s{s}"] = (json.loads(sel.read_text())["ckpt"], T.run_cfg(arm))
@@ -67,7 +68,7 @@ def _work(job):
             obs, _, done, _, info = env.step(a)
             k += 1
             ego = u.vehicle
-            s_rel = P.ego_route_s(env) - cz.s_entry
+            s_rel = P.ego_route_s(env, robust=True) - cz.s_entry
             v = float(ego.speed)
             last = info.get("pomdp", {})
             vis = float(last.get("vis_contiguous_m", math.nan))
@@ -168,9 +169,13 @@ if __name__ == "__main__":
     ap.add_argument("--policies", nargs="*", default=None)
     ap.add_argument("--episodes", type=int, default=300)
     ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--mutual", action="store_true", help="occlusion on = realistic occlusion (3.23); output creep_info_mutual")
     a = ap.parse_args()
-    OUT = a.out
+    if a.mutual:
+        CONDS["occ"] = dict(occlusion=True, mutual_occlusion=True, npc_reaction_time=1.5)
+        OUT = OUT.parent / "creep_info_mutual"
+    OUT = a.out or OUT
     if a.step == "run":
         run(a.policies or list(policies()), a.episodes, a.workers)
     else:

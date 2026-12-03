@@ -1,5 +1,7 @@
 # Creeping at unsignalised intersections
 
+> Part of [agv_Unstructured_Labs](https://github.com/AhmadAssaad711/agv_Unstructured_Labs) · `research/creeping/` · project page: [ahmadassaad711.github.io/Creeping-at-Unsignalized-Intersections](https://ahmadassaad711.github.io/Creeping-at-Unsignalized-Intersections/) (source in [`website/`](website/README.md))
+
 A reinforcement-learning driver that turns left across dense traffic at an unsignalised intersection by
 *creeping*: it approaches slowly, edges forward to see, and commits when a gap appears. No hand-written
 safety shield acts on it.
@@ -71,6 +73,25 @@ Full records: [`reports/continuous_left_turn_methods_and_results.md`](reports/co
 [`reports/pomdp_v2_information_structure.md`](reports/pomdp_v2_information_structure.md) (pre-registered
 steps, every test and its outcome), [`reports/formulation_mdp_and_pomdp_plan.md`](reports/formulation_mdp_and_pomdp_plan.md).
 
+## Current paper (pomdp_v2 sections 3.20-3.26, continuous report sections 10-11)
+
+From-scratch PPO with the creeping reward against the base reward, 5 seeds each, 250 test episodes per seed.
+
+- **MDP (C5 vs C4):** the creeping reward gives 87.8 / 10.6 / 1.6 % success / collision / timeout against
+  65.0 / 14.2 / 20.8 %, mainly by removing freezing.
+- **POMDP with mutual occlusion (OCM_creep vs OCM_base):** 88.8 / 4.6 / 6.6 % against 13.1 / 7.2 / 79.7 %. Without
+  the creeping terms, 4 of 5 seeds freeze and 1 rushes; with them, all 5 creep.
+- **Term ablation (3.24):** removing any one term keeps creeping in at least 4 of 5 seeds. Only the too-fast
+  penalty's removal lowers success (-5.5 points), and only the needless-stop penalty's removal lets a seed freeze.
+  The keep-one-term ablation (3.26) is pre-registered; its runs are incomplete (training stopped 2026-12-03).
+- **Inside the policy:** creeping and non-creeping policies both attend to a car and brake for it when it comes
+  into view. The creeping policy is slower and further from the conflict zone at that moment, so it can still stop.
+- **Implicit negotiation (continuous report 11):** null. The creeping reward does not raise the share of priority
+  vehicles that give way.
+
+Tables: [`reports/paper_results.md`](reports/paper_results.md), [`reports/publication_tables/tables.tex`](reports/publication_tables/tables.tex).
+Figures (one graph per file): [`reports/publication_figures/academic/`](reports/publication_figures/academic/).
+
 ## Layout
 
 | Path | Contents |
@@ -84,6 +105,8 @@ steps, every test and its outcome), [`reports/formulation_mdp_and_pomdp_plan.md`
 | [`experiments/pomdp_v1/`](experiments/pomdp_v1/) | Corner-occlusion study (D vs E); MDP start checkpoint and belief prior in `inputs/` |
 | [`experiments/pomdp_v2/`](experiments/pomdp_v2/) | Information probe, filters, training arms (D, Dm, E, token arms, F, D300/F300), usage ablations, creeping-information test |
 | [`reports/`](reports/) | Method and result records (above) and the earlier report notebooks |
+| [`website/`](website/README.md) | Project page (Jekyll, as published on GitHub Pages); `scripts/make_videos.py` and `make_more_videos.py` select clips by fixed rules and render them, `make_figures.py` draws the scenario and reward figures |
+| [`reports/publication_figures/`](reports/publication_figures/) | Paper figures and the scripts that generate them (`scripts/academic_plots.py`, `academic_attention.py`) |
 | [`tests/`](tests/) | `test_pomdp_occlusion.py` (geometry, detection, reward equivalence across observation modes, checkpoint transfer) |
 | `results/` | Historical outputs of the discrete work. New runs write outside the repository |
 
@@ -108,7 +131,7 @@ python research/creeping/experiments/pomdp_v2/creep_info.py run && python resear
 python -m pytest research/creeping/tests/test_pomdp_occlusion.py -q
 ```
 
-Runs write to `~/agv-artifacts/` (outside the repository). Seed partitions are disjoint: training 400000 + 1000 x seed, validation 410000-410119, behaviour cloning
+Runs write to `~/agv-artifacts/` (outside the repository; on the L5 PC the outputs were moved to the X: home drive on 2026-12-03). Seed partitions are disjoint: training 400000 + 1000 x seed, validation 410000-410119, behaviour cloning
 420000-420299, test 201000-201049 and 430000-430199, POMDP probes and analyses 450000 and above.
 
 ## Benchmark conventions

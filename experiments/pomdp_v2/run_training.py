@@ -82,6 +82,36 @@ for _r, _w in (("creep", 1.0), ("base", 0.0)):
     ARMS[f"FS_{_r}"] = dict(ARMS["F"], w_creep=_w)
     BUDGET[f"FS_{_r}"] = dict(timesteps=500_000, lr_start=3e-4, critic_warmup_steps=0)
     INIT_OF[f"FS_{_r}"] = None
+# Section 3.20 (the focus): creeping reward x occlusion, from scratch. Plain static occlusion (corner building)
+# with perfect detection (p_detect 1): a vehicle that comes into view stays in view. Observation: vehicles in
+# view + visibility features. Control: the same with the building removed. Budget as the scratch arms of 3.17.
+for _o, _occ in (("OC", True), ("NO", False)):
+    for _r, _w in (("creep", 1.0), ("base", 0.0)):
+        ARMS[f"{_o}_{_r}"] = dict(visibility_features=True, p_detect=1.0, occlusion=_occ, w_creep=_w)
+        BUDGET[f"{_o}_{_r}"] = dict(timesteps=500_000, lr_start=3e-4, critic_warmup_steps=0)
+        INIT_OF[f"{_o}_{_r}"] = None
+# 3.20 stopped 2026-11-24 (OC arms: NPCs saw the ego through the building, report 3.21b). Section 3.23: the same
+# 2x2 with realistic occlusion: OCM = OC + mutual_occlusion + 1.5 s NPC reaction. The NO arms are reused as they
+# are (both options are inert without the building).
+for _r in ("creep", "base"):
+    ARMS[f"OCM_{_r}"] = dict(ARMS[f"OC_{_r}"], mutual_occlusion=True, npc_reaction_time=1.5)
+    BUDGET[f"OCM_{_r}"] = dict(BUDGET[f"OC_{_r}"])
+    INIT_OF[f"OCM_{_r}"] = None
+# Section 3.24 (pre-registered 2026-11-28): creeping-term ablation under mutual occlusion. OCM_creep with one term
+# removed; everything else (observation, scratch start, budget, seeds 0-4) as OCM_creep.
+for _k, _off in (("K1", dict(creep_band_bonus=0.0)), ("K2", dict(creep_fast_penalty=0.0)),
+                 ("K3", dict(creep_idle_penalty=0.0)), ("K4", dict(creep_conflict_bonus=0.0, creep_conflict_penalty=0.0))):
+    ARMS[f"OCM_{_k}"] = dict(ARMS["OCM_creep"], **_off)
+    BUDGET[f"OCM_{_k}"] = dict(BUDGET["OCM_creep"])
+    INIT_OF[f"OCM_{_k}"] = None
+# Section 3.26 (pre-registered 2026-11-29): keep-one-term ablation. OCM_creep with only one creeping term kept.
+_TERMS = dict(band=dict(creep_band_bonus=0.0), fast=dict(creep_fast_penalty=0.0), idle=dict(creep_idle_penalty=0.0),
+              ttc=dict(creep_conflict_bonus=0.0, creep_conflict_penalty=0.0))
+for _l, _keep in (("L1", "band"), ("L2", "fast"), ("L3", "idle"), ("L4", "ttc")):
+    _off = {k: v for t, d in _TERMS.items() if t != _keep for k, v in d.items()}
+    ARMS[f"OCM_{_l}"] = dict(ARMS["OCM_creep"], **_off)
+    BUDGET[f"OCM_{_l}"] = dict(BUDGET["OCM_creep"])
+    INIT_OF[f"OCM_{_l}"] = None
 TOKEN_ARMS = ("E_tok", "Dm_tok")
 # usage tests: the selected checkpoint re-tested on the test seeds with one component removed
 ABLATE = {"E_tok": [("test_notok", dict(track_tokens=""))], "Dm_tok": [("test_notok", dict(track_tokens=""))],
@@ -93,7 +123,7 @@ WINDOW_STEPS = 15                       # 3 s at 5 Hz, as in the probe
 
 
 def run_cfg(arm: str) -> dict:
-    return dict(RS.COMMON, approach_model=str(RS.PRIOR), **VARIANT, **ARMS[arm])
+    return dict(RS.COMMON, approach_model=str(RS.PRIOR), **{**VARIANT, **ARMS[arm]})   # an arm may override the variant
 
 
 def run_dir(out: Path, arm: str, seed: int) -> Path:
@@ -286,7 +316,9 @@ def summarize(out: Path, seeds):
              ("D300", "F300"), ("D", "D300"), ("F", "F300"),
              ("F300_nophantom", "F300"), ("F300_notok", "F300"),
              ("F300", "F600"), ("F", "F600"),
-             ("FBC_base", "FBC_creep"), ("FS_base", "FS_creep"), ("FBC_creep", "FS_creep")]
+             ("FBC_base", "FBC_creep"), ("FS_base", "FS_creep"), ("FBC_creep", "FS_creep"),
+             ("OC_base", "OC_creep"), ("NO_base", "NO_creep"), ("NO_base", "OC_base"), ("NO_creep", "OC_creep"),
+             ("OCM_base", "OCM_creep"), ("NO_base", "OCM_base"), ("NO_creep", "OCM_creep")]
     for ref, other in pairs:
         pooled = {k: [0, 0] for k in ("collided", "timeout", "success")}
         for seed in seeds:
