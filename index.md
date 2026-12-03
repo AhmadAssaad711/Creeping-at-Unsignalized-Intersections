@@ -5,7 +5,7 @@ title: Home
 
 # creeping: learning to creep at occluded intersections
 
-<p class="code-link"><a class="button" href="https://github.com/AhmadAssaad711/agv_Unstructured_Labs/tree/left-turn-sim-fixes/research/creeping">View the code on GitHub</a> <span>github.com/AhmadAssaad711/agv_Unstructured_Labs</span></p>
+<p class="code-link"><a class="button" href="https://github.com/AhmadAssaad711/Creeping-at-Unsignalized-Intersections">View the code on GitHub</a> <span>github.com/AhmadAssaad711/Creeping-at-Unsignalized-Intersections</span></p>
 
 ## Overview
 
@@ -152,4 +152,4 @@ braking distance v²/12; below zero the ego cannot stop before the zone.
 A [short guide to the work and the code](documentation.html): the problem, the
 reward, the two settings, how the clips were selected, and the commands that
 reproduce them. The full documentation is in the
-[repository](https://github.com/AhmadAssaad711/agv_Unstructured_Labs/tree/left-turn-sim-fixes/research/creeping).
+[repository](https://github.com/AhmadAssaad711/Creeping-at-Unsignalized-Intersections).

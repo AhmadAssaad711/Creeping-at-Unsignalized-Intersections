@@ -60,9 +60,9 @@ The attention frames and graphs come from POMDP traffic seed 610018.
 
 ## Reproducing
 
-Code: [`research/creeping`](https://github.com/AhmadAssaad711/agv_Unstructured_Labs/tree/left-turn-sim-fixes/research/creeping).
+Code: [Creeping-at-Unsignalized-Intersections](https://github.com/AhmadAssaad711/Creeping-at-Unsignalized-Intersections).
 
-| Step | Command (from `research/creeping`) |
+| Step | Command (from the repository root) |
 |---|---|
 | MDP training | `bash experiments/continuous_ablations/scratch_terms.sh` |
 | POMDP training | `cd experiments/pomdp_v2 && python run_training.py train --arms OCM_creep OCM_base --seeds 0 1 2 3 4` |
