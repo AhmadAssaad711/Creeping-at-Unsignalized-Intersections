@@ -3,9 +3,26 @@ layout: default
 title: Home
 ---
 
-# creeping: learning to creep at occluded intersections
+# Learning to Creep at Unsignalized Intersections Under Occlusion via Reward Shaping
+
+<p class="authors">Ahmad Assaad, Khaled Ammoura, Naseem Daher · American University of Beirut</p>
 
 <p class="code-link"><a class="button" href="https://github.com/AhmadAssaad711/Creeping-at-Unsignalized-Intersections">View the code on GitHub</a> <span>github.com/AhmadAssaad711/Creeping-at-Unsignalized-Intersections</span></p>
+
+## Abstract
+
+At unsignalized intersections, buildings can hide approaching traffic until the ego vehicle has little room
+left to brake. Creeping allows the ego to advance at low speed, revealing more of the crossing road while
+preserving room to yield. We design a reward that encourages this behavior in an attention-based
+reinforcement learning policy for unprotected left turns. We evaluate the policy with visible traffic and
+under mutual occlusion, and use reward ablations to examine how individual terms shape the approach. Across
+five training seeds, the creeping reward increases mean crossing success from 65.0% to 87.8% with visible
+traffic and from 13.1% to 88.8% under mutual occlusion. Under mutual occlusion, fewer timeouts account for
+most of the gain, and the collision rate also falls from 7.2% to 4.6%. In a matched rollout, both policies
+shift attention to the same vehicle once it becomes visible. The creeping policy can still brake and yield
+because it has already slowed on approach. Together, these results illustrate two roles of creeping under
+uncertainty: forward motion reveals traffic that waiting would leave hidden, and low speed preserves the
+ability to yield once that traffic is visible.
 
 ## Overview
 
@@ -18,7 +35,7 @@ through an attention layer.
 The study compares two rewards in two settings:
 
 - **Base reward:** progress, minus time, acceleration, risk, collision and timeout penalties.
-- **Creeping reward:** the base reward plus four terms near the intersection: a bonus for speed within 0.8–4.8 m/s, a penalty above it, a penalty for stopping when nothing is in conflict, and a conflict term when path time-to-conflict is under 3.5 s.
+- **Creeping reward:** the base reward plus four terms near the intersection: a creep-band bonus for speed within 0.8–4.8 m/s, an overspeed penalty above it, a needless-stop penalty when nothing is in conflict, and a TTC conflict term when path time-to-collision is under 3.5 s.
 - **MDP:** all nearby vehicles are observed.
 - **POMDP:** a building on the corner hides the road from the left. The policy observes only visible vehicles plus two visibility features. Occlusion is mutual: hidden drivers react to the ego 1.5 s after it becomes visible to them.
 
@@ -155,11 +172,11 @@ POMDP policies trained with one of the four creeping terms removed (seed 0), in
 the same traffic as above.
 
 <div class="clip-grid">
-  <div></div><div class="head">Band bonus removed</div><div class="head">Too-fast penalty removed</div>
+  <div></div><div class="head">Creep-band bonus removed</div><div class="head">Overspeed penalty removed</div>
   <div class="arm">K1, K2</div>
   <video src="media/ablation_K1.mp4" poster="media/ablation_K1.jpg" autoplay muted loop playsinline></video>
   <video src="media/ablation_K2.mp4" poster="media/ablation_K2.jpg" autoplay muted loop playsinline></video>
-  <div></div><div class="head">Needless-stop penalty removed</div><div class="head">Conflict term removed</div>
+  <div></div><div class="head">Needless-stop penalty removed</div><div class="head">TTC conflict term removed</div>
   <div class="arm">K3, K4</div>
   <video src="media/ablation_K3.mp4" poster="media/ablation_K3.jpg" autoplay muted loop playsinline></video>
   <video src="media/ablation_K4.mp4" poster="media/ablation_K4.jpg" autoplay muted loop playsinline></video>
