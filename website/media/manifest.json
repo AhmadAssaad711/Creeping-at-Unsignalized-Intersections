@@ -1,0 +1,116 @@
+{
+ "_rules": "Select and render the website videos. Selection rules are fixed here, before rendering, so clips are not hand-picked.\n\nFresh traffic seeds from 650000 (never used for training, selection or testing). \"Creeps\" = succeeds and its lowest\nspeed in the 12 m before the conflict zone is inside the creep band 0.8-4.8 m/s.\n\n  A  MDP world (no building). First seed where C5_s0 (creeping reward) creeps.\n     Same seed: C4_s0 and C4_s1 (base reward; the rushing and the freezing seed), whatever happens.\n  B  POMDP world (corner building, mutual occlusion). First seed where OCM_creep_s0 creeps.\n     Same seed: OCM_base_s0 and OCM_base_s3 (no creeping terms; the freezing and the rushing seed), whatever happens.\n  C  Hidden car. The first 3 seeds where OCM_base_s3 (rushes) collides with a car from the occluded approach o1.\n     Same seeds: OCM_creep_s0, whatever happens.\n  D  Adaptation. OCM_creep_s0 on seed B without the building (paired with its B clip, with the building).\n\n  python make_videos.py            # writes ../media/*.mp4, ../media/*.jpg and ../media/manifest.json\n",
+ "_seeds": {
+  "A": 650000,
+  "B": 650000,
+  "C": [
+   650014,
+   650015,
+   650030
+  ]
+ },
+ "mdp_creeping": {
+  "policy": "C5_s0",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.5
+ },
+ "mdp_base_rush": {
+  "policy": "C4_s0",
+  "seed": 650000,
+  "building": false,
+  "outcome": "collision",
+  "partner_origin": "o3",
+  "seconds": 7.1
+ },
+ "mdp_base_freeze": {
+  "policy": "C4_s1",
+  "seed": 650000,
+  "building": false,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "pomdp_creeping": {
+  "policy": "OCM_creep_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 15.9
+ },
+ "pomdp_base_freeze": {
+  "policy": "OCM_base_s0",
+  "seed": 650000,
+  "building": true,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "pomdp_base_rush": {
+  "policy": "OCM_base_s3",
+  "seed": 650000,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o3",
+  "seconds": 7.1
+ },
+ "hidden1_rush": {
+  "policy": "OCM_base_s3",
+  "seed": 650014,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o1",
+  "seconds": 7.1
+ },
+ "hidden1_creeping": {
+  "policy": "OCM_creep_s0",
+  "seed": 650014,
+  "building": true,
+  "outcome": "timeout",
+  "partner_origin": null,
+  "seconds": 23.7
+ },
+ "hidden2_rush": {
+  "policy": "OCM_base_s3",
+  "seed": 650015,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o1",
+  "seconds": 5.9
+ },
+ "hidden2_creeping": {
+  "policy": "OCM_creep_s0",
+  "seed": 650015,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 14.9
+ },
+ "hidden3_rush": {
+  "policy": "OCM_base_s3",
+  "seed": 650030,
+  "building": true,
+  "outcome": "collision",
+  "partner_origin": "o1",
+  "seconds": 6.3
+ },
+ "hidden3_creeping": {
+  "policy": "OCM_creep_s0",
+  "seed": 650030,
+  "building": true,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 18.5
+ },
+ "adapt_no_building": {
+  "policy": "OCM_creep_s0",
+  "seed": 650000,
+  "building": false,
+  "outcome": "success",
+  "partner_origin": null,
+  "seconds": 15.5
+ }
+}

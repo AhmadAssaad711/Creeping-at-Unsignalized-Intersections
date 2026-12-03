@@ -1,50 +1,60 @@
-# Creeping at intersections (HighwayEnv)
+# Learning to Creep at Occluded Intersections
 
-Learned creeping for unsignalised intersections in the shared HighwayEnv
-simulator: route-aware attention PPO, behaviour-cloned creeping, safety
-shielding, and the benchmarks and reports that compare them with fast/plain
-baselines.
+Reinforcement learning of creeping for unprotected left turns at unsignalised intersections in HighwayEnv. Project page: [`website/`](website/index.html).
 
-| Folder | Contents |
-| --- | --- |
-| `src/creeping/` | Importable package. `route_attention` holds route configuration, reward/safety/observation wrappers, attention feature extraction, PPO training, model loading, evaluation and rendering. `ppo_creeping` is the earlier creeping formulation. `paths` defines where results live. |
-| `runners/` | Command-line experiments: route-attention training (`run_route_attention_creeping_experiments.py`), the 12/0.5 benchmark (`run_benchmark12_05_subprocess.py` launching `route_episode_worker.py` per episode), shielded fine-tuning, the native PPO baseline and the forced-zero reset audit. |
-| `experiments/` | Self-contained study packages with their inputs: `pomdp_v1/` (corner-occlusion POMDP study, D vs E; `run_study.py` and README) and `continuous_ablations/` (provenance copy of the continuous MDP ablation queue and its BC inputs). |
-| `notebooks/` | `intersectionPPOCreeping.ipynb`, the earlier creeping formulation notebook. |
-| `reports/` | Frozen report notebooks and `build_12_05_efficiency_report.py`, which regenerates the 12/0.5 report. |
-| `baselines/` | Plain accelerate-only PPO (`Intersection.ipynb`) and the `rl-agents` DQN notebook. |
-| `results/` | Trained models, metrics CSVs, logs and videos, including tracked historical artifacts. |
+## Abstract
 
-## Running
+Creeping is a slow approach to an intersection that lets the driver see the cross traffic while still being able to stop. We train a PPO policy with vehicle attention to make an unprotected left turn.
 
-Use the lab's shared environment (see the root README). It installs this
-package, so `from creeping.route_attention import ...` works from any folder,
-and every runner's `--results-dir` defaults to the matching folder under
-`results/` regardless of the working directory. For example:
+- **MDP (fully observed).** A progress-and-safety reward leads to rushing or freezing. Adding four creeping reward terms (band bonus, too-fast penalty, needless-stop penalty, conflict term) produces creeping.
+- **POMDP (corner building, mutual occlusion).** Without the creeping terms the policy mostly freezes; with them it creeps.
+- **Attention.** Creeping and non-creeping policies both attend to a car and brake for it when it comes into view. The creeping policy is slower and further from the conflict zone at that moment, so it can still stop.
 
-```bash
-python research/creeping/runners/run_route_attention_creeping_experiments.py --help
-```
+## Paper structure
 
-Report notebooks link their videos as `../results/...`, so open them from
-`reports/`. The DQN baseline also needs the local `infrastructure/rl-agents`
-framework and writes under its `scripts/out/` folder.
+| part | question | main material |
+|---|---|---|
+| 1. MDP | Does the creeping reward shape behaviour? Base reward (C4) vs creeping reward (C5), from scratch, 5 seeds each. | `reports/continuous_left_turn_methods_and_results.md` §10–11 |
+| 2. POMDP | Under mutual occlusion: does creeping help, which terms matter, and how does the policy use what it sees? | `reports/pomdp_v2_information_structure.md` §3.23–3.26 |
+| Appendix | Behaviour-cloned creeping starts (C1–C3). | continuous report §6–9 |
 
-## Benchmark conventions
+- **All tables:** `reports/paper_results.md` (Markdown) and `reports/publication_tables/tables.tex` (LaTeX).
+- **All figures:** `reports/publication_figures/academic/`, one graph per file, PDF + PNG.
 
-The dense route benchmark is 12 initial vehicles, spawn probability 0.5,
-duration 22 seconds and `negotiating_traffic=False`; straight maps to `o2`,
-left to `o1`. Learned policies need their matching checkpoint and observation
-contract. Use explicit CPU settings and small budgets for smoke checks, and do
-not run report builders over frozen reports or overwrite historical results
-during a path check.
+## Layout
 
-## Other creeping work
+| folder | contents |
+|---|---|
+| `src/creeping/` | The package. `route_continuous.py`: continuous-acceleration environment, reward (incl. creeping terms), observation, PPO training. `pomdp.py`: occlusion, line of sight, visibility features, mutual occlusion. `route_attention.py`: attention feature extractor. |
+| `experiments/continuous_ablations/` | MDP runs. `scratch_terms.sh`: C4/C5 queue. `select_and_test.py`: checkpoint selection and the 250-episode test. `negotiation.py`: §11 analysis. |
+| `experiments/pomdp_v2/` | POMDP runs. `run_training.py`: all arms (`OCM_creep`, `OCM_base`, term ablations `OCM_K*` and `OCM_L*`); `train` and `select`. `creep_info.py`: behaviour metrics. `inside_policy.py` / `inside_analysis.py`: attention and attribution. `term_ablation.py`: §3.24/3.26 tests. |
+| `experiments/pomdp_v1/` | Earlier corner-occlusion study (D vs E). |
+| `reports/` | Methods-and-results reports, written with pre-registrations before each run, plus the paper tables and figures. `publication_figures/scripts/` regenerates every figure. |
+| `website/` | Project page. `scripts/make_videos.py` selects (by a fixed rule) and renders every clip. |
+| `tests/` | Unit tests for the package. |
+| `runners/`, `notebooks/`, `baselines/`, `results/` | Legacy (discrete-action formulation, June 2026 reports). Kept for provenance; not used by the paper. |
 
-SUMO and CARLA creeping stay in
-[`decision-making/negotiation-and-creeping`](../decision-making/negotiation-and-creeping/README.md):
-they use other simulators and action contracts. The orchestrator's rule-based
-creeping skill is `av-orchestrator/skills/creeping/`.
+## Reproducing
 
-[Individual scripts](../../docs/catalogs/intersections.md) ·
-[Workflow and caveats](../../docs/modules/intersections.md).
+1. **Environment.** Use the lab environment from the root README; it installs this package. Set `HIGHWAY_ENV_FAST=1` for the simulator fast paths, which are verified bit-identical.
+2. **Training outputs** go to `~/agv-artifacts/` (checkpoints, test CSVs, logs), not to git.
+3. **Commands:**
+
+   | step | command |
+   |---|---|
+   | MDP (Part 1) | `bash experiments/continuous_ablations/scratch_terms.sh` (absolute paths at the top) |
+   | POMDP training (Part 2) | `cd experiments/pomdp_v2 && python run_training.py train --arms OCM_creep OCM_base --seeds 0 1 2 3 4 --jobs 4` |
+   | POMDP selection and test | `python run_training.py select --arms OCM_creep OCM_base --seeds 0 1 2 3 4` |
+   | Behaviour | `python creep_info.py run --mutual --policies OCM_creep_s0 ...` |
+   | Term ablations | `python term_ablation.py --set K` (or `--set L`) |
+   | Figures | `reports/publication_figures/scripts/` (`academic_plots.py`; `academic_attention.py` with `--chain`, `--react` or `--timelapse`, one per run) |
+   | Website videos | `cd website/scripts && python make_videos.py` |
+
+4. **Selection and test.** The top 3 checkpoints by 20-episode validation are re-validated on 100 episodes; the best goes to a 250-episode test on fixed seeds.
+5. **Seeds.** Seeds 0–4 are training seeds; traffic seeds are listed in each report section.
+
+## Conventions
+
+- Every experiment is pre-registered in its report section (arms, tests, predictions) before training or running. Results are appended underneath, including failed predictions.
+- Ego collisions are the ego's fault.
+- The other creeping work (SUMO, CARLA) is in [`decision-making/negotiation-and-creeping`](../decision-making/negotiation-and-creeping/README.md); the rule-based skill is in `av-orchestrator/skills/creeping/`.
