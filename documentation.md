@@ -58,8 +58,6 @@ used in training, selection or testing.
 - **Building on and off:** the POMDP seed above, run without the building.
 - **One creeping term removed:** seed 0 of each term ablation (K1–K4) on the POMDP seed above.
 
-The attention frames and graphs come from POMDP traffic seeds 610018, 610075 and 610002.
-
 ## Reproducing
 
 Code: [Creeping-at-Unsignalized-Intersections](https://github.com/AhmadAssaad711/Creeping-at-Unsignalized-Intersections).
@@ -70,4 +68,3 @@ Code: [Creeping-at-Unsignalized-Intersections](https://github.com/AhmadAssaad711
 | POMDP training | `cd experiments/pomdp_v2 && python run_training.py train --arms OCM_creep OCM_base --seeds 0 1 2 3 4` |
 | Selection and test | `python run_training.py select --arms OCM_creep OCM_base --seeds 0 1 2 3 4` |
 | Clips | `cd website/scripts && python make_videos.py` |
-| Figures | `reports/publication_figures/scripts/academic_plots.py`, `academic_attention.py --chain`, `--react`, `--timelapse` |
