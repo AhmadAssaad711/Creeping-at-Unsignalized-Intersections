@@ -1,6 +1,6 @@
 # Learning to Creep at Occluded Intersections
 
-> Part of [agv_Unstructured_Labs](../../README.md) · `research/creeping/` · project page: [ahmadassaad711.github.io/Creeping-at-Unsignalized-Intersections](https://ahmadassaad711.github.io/Creeping-at-Unsignalized-Intersections/) (source in [`website/`](website/README.md))
+> Part of [agv_Unstructured_Labs](https://github.com/AhmadAssaad711/agv_Unstructured_Labs) · `research/creeping/` · project page: [ahmadassaad711.github.io/Creeping-at-Unsignalized-Intersections](https://ahmadassaad711.github.io/Creeping-at-Unsignalized-Intersections/) (source in [`website/`](website/README.md))
 
 Reinforcement learning of creeping for unprotected left turns at unsignalised intersections in HighwayEnv.
 
@@ -59,4 +59,4 @@ Creeping is a slow approach to an intersection that lets the driver see the cros
 
 - Every experiment is pre-registered in its report section (arms, tests, predictions) before training or running. Results are appended underneath, including failed predictions.
 - Ego collisions are the ego's fault.
-- The other creeping work (SUMO, CARLA) is in [`decision-making/negotiation-and-creeping`](../decision-making/negotiation-and-creeping/README.md); the rule-based skill is in `av-orchestrator/skills/creeping/`.
+- The other creeping work (SUMO, CARLA) is in `decision-making/negotiation-and-creeping` in agv_Unstructured_Labs; the rule-based skill is in `av-orchestrator/skills/creeping/`.
