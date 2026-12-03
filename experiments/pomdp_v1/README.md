@@ -15,7 +15,7 @@ grid (84 values). Nothing else differs.
 | `run_study.py` | driver: train, select + test, frozen controls, summary tables, plots |
 | `inputs/c1_seed1_final.zip` | MDP checkpoint every run starts from (C1: creeping BC start, base + creeping reward, 300k PPO steps, seed 1; 91.2 / 2.8 / 6.0 % success / collision / timeout on the MDP test seeds) |
 | `inputs/approach_model.npz`, `.json` | belief motion model and priors for approach o1, fitted on training seeds 400000-400199 (`runners/fit_approach_prior.py`) |
-| `layout_sweep.py`, `layout_sweep.csv` | why layout L2 uses a 35 m sensor range |
+| `layout_sweep.py` | why layout L2 uses a 35 m sensor range (writes `layout_sweep.csv`, not versioned) |
 
 SHA-256: `c1_seed1_final.zip` 3acbb1f5...58423, `approach_model.npz` 77a1b631...d504.
 
